@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 struct ReaderChapterCommentsView: View {
@@ -271,14 +272,6 @@ struct ReaderChapterPickerSheet: View {
             content
                 .navigationTitle(selectedTab.title(hasReadingList: listContext != nil))
                 .toolbar {
-                    #if os(iOS)
-                    ToolbarItem(placement: .picaxTopBarLeading) {
-                        EditButton()
-                            .opacity(selectedTab == .readingList && listContext != nil ? 1 : 0)
-                            .disabled(selectedTab != .readingList || listContext?.entries.isEmpty != false)
-                    }
-                    #endif
-
                     ToolbarItemGroup(placement: .picaxTopBarTrailing) {
                         if selectedTab == .readingList, let listContext {
                             readingOrderMenu(listContext)
@@ -320,41 +313,20 @@ struct ReaderChapterPickerSheet: View {
 
     @ViewBuilder
     private var content: some View {
-        if let listContext {
-            VStack(spacing: 0) {
-                switch selectedTab {
-                case .chapters:
-                    chapterList
-                case .readingList:
-                    readingList(listContext)
-                }
-            }
-        } else {
-            chapterList
-        }
-    }
-
-    private var chapterList: some View {
-        List {
-            Section {
-                ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
-                    Button {
-                        onSelect(index)
-                    } label: {
-                        HStack {
-                            ComicChapterRow(chapter: chapter)
-                            Spacer()
-                            if index == selectedIndex {
-                                Image(systemName: "checkmark")
-                                    .foregroundStyle(.blue)
-                            }
-                        }
+        if selectedTab == .readingList, let listContext {
+            readingList(listContext)
+                #if os(iOS)
+                .toolbar {
+                    ToolbarItem(placement: .picaxTopBarLeading) {
+                        EditButton()
+                            .disabled(listContext.entries.isEmpty)
                     }
-                    .buttonStyle(.plain)
                 }
-            }
+                #endif
+        } else {
+            ReaderChapterPickerList(chapters: chapters, selectedIndex: selectedIndex, onSelect: onSelect)
+                .picaxNavigationBarTitleDisplayModeInline()
         }
-        .picaxInsetGroupedListStyle()
     }
 
     private func readingList(_ listContext: ComicReaderListContext) -> some View {
@@ -381,6 +353,145 @@ struct ReaderChapterPickerSheet: View {
             }
         }
         .picaxInsetGroupedListStyle()
+    }
+}
+
+private struct ReaderChapterPickerList: View {
+    let chapters: [ComicChapter]
+    let selectedIndex: Int
+    let onSelect: (Int) -> Void
+
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let results = ReaderChapterPickerResults(chapters: chapters, selectedIndex: selectedIndex, query: query)
+        VStack(spacing: 0) {
+            if chapters.count >= 10 {
+                searchField
+            }
+            ScrollViewReader { proxy in
+                chapterList(results)
+                    .task(id: query) {
+                        // Wait for the filtered rows to be installed before scrolling to an original index.
+                        await Task.yield()
+                        guard !Task.isCancelled, let target = results.scrollTarget else { return }
+                        proxy.scrollTo(target, anchor: results.isFiltering ? .top : .center)
+                    }
+                    .toolbar {
+                        ToolbarItemGroup(placement: .picaxTopBarLeading) {
+                            if chapters.count > 1, let current = results.currentIndex {
+                                currentButton(index: current, proxy: proxy)
+                            }
+                        }
+                    }
+            }
+        }
+    }
+
+    private func chapterList(_ results: ReaderChapterPickerResults) -> some View {
+        List {
+            if results.indices.isEmpty {
+                Text(chapters.isEmpty ? "暂无章节" : "没有匹配的章节")
+                    .foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear)
+                    .accessibilityIdentifier("reader.chapterPicker.empty")
+            }
+            ForEach(results.indices, id: \.self) { index in
+                ComicChapterButton(chapter: chapters[index], isCurrent: index == results.currentIndex) {
+                    onSelect(index)
+                }
+                .accessibilityIdentifier("reader.chapterPicker.row.\(index)")
+            }
+        }
+        .picaxInsetGroupedListStyle()
+    }
+
+    private func currentButton(index: Int, proxy: ScrollViewProxy) -> some View {
+        Button {
+            searchFocused = false
+            if query.isEmpty {
+                proxy.scrollTo(index, anchor: .center)
+            } else {
+                query = ""
+            }
+        } label: {
+            if dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "scope")
+            } else {
+                Text("当前集")
+            }
+        }
+        .accessibilityLabel("回到当前集")
+        .accessibilityIdentifier("reader.chapterPicker.current")
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 0) {
+            TextField("集号或标题", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .focused($searchFocused)
+                .submitLabel(.search)
+                .onSubmit { searchFocused = false }
+                .accessibilityIdentifier("reader.chapterPicker.search")
+            if !query.isEmpty {
+                Button {
+                    query = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+                .accessibilityIdentifier("reader.chapterPicker.clear")
+            }
+        }
+        .frame(minHeight: 44)
+        .padding(.horizontal, 16)
+    }
+}
+
+struct ReaderChapterPickerResults {
+    let indices: [Int]
+    let currentIndex: Int?
+    let isFiltering: Bool
+
+    var scrollTarget: Int? { isFiltering ? indices.first : currentIndex }
+
+    init(chapters: [ComicChapter], selectedIndex: Int, query: String) {
+        currentIndex = chapters.indices.contains(selectedIndex) ? selectedIndex : nil
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: .widthInsensitive, locale: .current)
+        isFiltering = !term.isEmpty
+        if term.isEmpty {
+            indices = Array(chapters.indices)
+        } else if let number = Self.chapterNumber(term) {
+            // Downloaded subsets may skip episodes. Match whole numbers in titles as well as
+            // the one-based position, but never use a filtered offset or a platform ID for selection.
+            let position = number - 1
+            var matches = chapters.indices.filter { index in
+                guard index != position else { return false }
+                let title = chapters[index].title.folding(options: .widthInsensitive, locale: .current)
+                return title.split(whereSeparator: { !$0.isNumber }).contains { Int($0) == number }
+            }
+            if chapters.indices.contains(position) {
+                matches.insert(position, at: 0)
+            }
+            indices = matches
+        } else {
+            indices = chapters.indices.filter { chapters[$0].title.localizedStandardContains(term) }
+        }
+    }
+
+    private static func chapterNumber(_ term: String) -> Int? {
+        var digits = term.filter { !$0.isWhitespace }
+        if digits.first == "第" { digits.removeFirst() }
+        if let suffix = digits.last, "集章话話".contains(suffix) { digits.removeLast() }
+        guard digits.allSatisfy(\.isNumber) else { return nil }
+        return Int(digits)
     }
 }
 

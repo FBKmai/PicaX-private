@@ -35,7 +35,12 @@ enum PicaComicBackupImporter {
 
         let cookieRows = sqliteRows(named: "cookies.db", in: entryMap, query: "select name, value, domain, path, expires, secure from cookies;")
         let accounts = platformAccounts(from: entries, cookieRows: cookieRows)
-        if !accounts.isEmpty, let data = try? encoder.encode(accounts) {
+        let metadata = accounts.map { account in
+            var copy = account
+            copy.credential = account.credential.removingSecrets()
+            return copy
+        }
+        if !accounts.isEmpty, let data = try? encoder.encode(metadata) {
             defaults["picax.platformAccounts"] = BackupDefaultValue.from(data)
             includedContent.insert(.accounts)
         }
@@ -69,13 +74,14 @@ enum PicaComicBackupImporter {
             throw PicaComicImportError.emptyBackup
         }
 
-        let backup = PicaXBackup(
+        var backup = PicaXBackup(
             formatVersion: 1,
             createdAt: Date(),
             includedContent: BackupContentKind.allCases.filter { includedContent.contains($0) },
             defaults: defaults,
             downloadFiles: downloadFiles
         )
+        if !accounts.isEmpty { backup.importedAccounts = accounts }
         return BackupImportPreview(backup: backup, data: data, sourceTitle: "PicaComic 备份")
     }
 
@@ -246,24 +252,24 @@ enum PicaComicBackupImporter {
             guard let platform = platform(sourceKey: source) else { continue }
             let accountData = json["account"]
             let username = accountUsername(accountData: accountData, json: json, fallback: platform.title)
-            let password = (accountData as? [Any])?.element(at: 1) as? String
+            let password = platform.supportsPasswordLogin
+                ? ((accountData as? [Any])?.element(at: 1) as? String)?.nilIfEmpty : nil
             let cookies = normalizedCookiesForPlatform(platform, cookies: cookiesForPlatform(platform, rows: cookieRows))
             let token = platformToken(platform: platform, json: json, cookies: cookies)
-            let importedToken = platform == .picacg && password?.nonEmptyValue != nil ? nil : token
             let refreshToken = platformRefreshToken(platform: platform, cookies: cookies)
             guard !(token?.isEmpty ?? true) || !(password?.isEmpty ?? true) || !cookies.isEmpty || !(refreshToken?.isEmpty ?? true) else {
                 continue
             }
             let profile = accountProfile(platform: platform, json: json, username: username)
             let credential = PlatformCredential(
-                token: importedToken?.nonEmptyValue,
+                token: token?.nonEmptyValue,
                 refreshToken: refreshToken?.nonEmptyValue,
-                tokenType: platformTokenType(platform: platform, token: importedToken),
-                password: password?.nonEmptyValue,
+                tokenType: platformTokenType(platform: platform, token: token),
+                password: password,
                 cookies: cookies,
                 userAgent: nil,
-                baseURL: PlatformFeatureSettings.defaultFrontendBaseURL(for: platform),
-                source: cookies.isEmpty ? .api : .web,
+                baseURL: platform == .jmComic ? JmAPIEndpoint.fallbackBaseURLs.first : PlatformFeatureSettings.defaultFrontendBaseURL(for: platform),
+                source: password != nil || cookies.isEmpty ? .api : .web,
                 profile: profile
             )
             accounts[platform] = PlatformAccount(platform: platform, username: username, credential: credential)

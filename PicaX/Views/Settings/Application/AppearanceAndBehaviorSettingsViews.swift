@@ -48,7 +48,7 @@ struct AppDisplaySettingsView: View {
 struct AppBehaviorSettingsView: View {
     @AppStorage(AppBehaviorSettingsKey.checksClipboardForComicLinks) private var checksClipboardForComicLinks = false
     @AppStorage(AppBehaviorSettingsKey.checksClipboardOnlyOnLaunch) private var checksClipboardOnlyOnLaunch = false
-    @AppStorage(AppBehaviorSettingsKey.checksUpdatesOnLaunch) private var checksUpdatesOnLaunch = true
+    @AppStorage(AppBehaviorSettingsKey.checksUpdatesOnLaunch) private var checksUpdatesOnLaunch = false
     @AppStorage(AppBehaviorSettingsKey.marksImageContentAsSensitive) private var marksImageContentAsSensitive = false
 
     var body: some View {
@@ -60,9 +60,9 @@ struct AppBehaviorSettingsView: View {
                     Toggle("仅启动应用时检查", isOn: $checksClipboardOnlyOnLaunch)
                 }
 
-                Toggle("启动时检查更新", isOn: $checksUpdatesOnLaunch)
+                Toggle("启动时检查 Duo 更新", isOn: $checksUpdatesOnLaunch)
             } footer: {
-                Text("剪贴板检查会提示打开支持链接或 JM 车牌号。启动更新检查只会在发现新版本时提示，检查失败不会打断启动。")
+                Text("剪贴板检查会提示打开支持链接或 JM 车牌号。只检查 Duo 分支已通过测试、可下载的安装包，每个新构建只提醒一次。也可以在“关于”中手动检查。")
             }
 
             Section {

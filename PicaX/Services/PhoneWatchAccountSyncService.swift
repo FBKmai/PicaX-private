@@ -335,7 +335,7 @@ private extension WatchPlatformCredential {
             token: credential.token,
             refreshToken: credential.refreshToken,
             tokenType: credential.tokenType,
-            password: credential.password,
+            password: nil, // Passwords stay in the phone Keychain.
             cookies: credential.cookies.map(WatchStoredHTTPCookie.init),
             userAgent: credential.userAgent,
             baseURL: credential.baseURL,

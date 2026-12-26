@@ -129,27 +129,11 @@ extension ComicContentService {
         _ = try await jmJSON(path: "like", method: "POST", body: "id=\(id.urlEncoded)")
     }
 
-    @discardableResult
-    func jmLogin(account: PlatformAccount, cookies: HTTPCookieStorage) async throws -> String {
-        let context = try await jmAuthenticatedContext(account: account)
-        for cookie in context.cookies.cookies ?? [] {
-            cookies.setCookie(cookie)
-        }
-        return context.loginInfo.baseURL
-    }
-
-    func jmLoginInfo(account: PlatformAccount, cookies: HTTPCookieStorage) async throws -> JmLoginInfo {
-        let context = try await jmAuthenticatedContext(account: account)
-        for cookie in context.cookies.cookies ?? [] {
-            cookies.setCookie(cookie)
-        }
-        return context.loginInfo
-    }
-
-    func jmLoginInfo(username: String, password: String, cookies: HTTPCookieStorage) async throws -> JmLoginInfo {
-        let body = "username=\(username.urlEncoded)&password=\(password.urlEncoded)"
+    func jmLoginInfo(username: String, password: String, cookies: HTTPCookieStorage, restoringBaseURL: String? = nil) async throws -> JmLoginInfo {
+        let body = "username=\(username.loginFormValue)&password=\(password.loginFormValue)"
         var lastError: Error?
-        for baseURL in jmBaseURLs {
+        for baseURL in restoringBaseURL.map({ [$0] }) ?? jmBaseURLs {
+            guard URL(string: baseURL)?.scheme == "https" else { continue }
             do {
                 let json = try await jmJSON(path: "login", method: "POST", body: body, cookies: cookies, baseURL: baseURL)
                 guard let dict = json as? [String: Any],
@@ -158,7 +142,7 @@ extension ComicContentService {
                     throw ComicContentError.invalidResponse("JMComic 登录响应缺少用户信息。")
                 }
                 return JmLoginInfo(baseURL: baseURL, userID: jmString(dict["uid"]))
-            } catch where error.isTaskCancellation {
+            } catch where error.isTaskCancellation || Self.isSessionRejection(error) {
                 throw error
             } catch {
                 lastError = error
@@ -167,94 +151,22 @@ extension ComicContentService {
         throw lastError ?? ComicContentError.loginRequired("JMComic 登录失败。")
     }
 
-    func jmStoredLoginInfo(account: PlatformAccount) throws -> JmLoginInfo {
-        let baseURL = account.credential.baseURL?.nilIfEmpty ?? jmBaseURLs.first ?? "https://18comic.vip"
-        return JmLoginInfo(baseURL: baseURL, userID: account.credential.profile?.username)
-    }
-
-    func jmAuthenticatedContext(account: PlatformAccount) async throws -> (cookies: HTTPCookieStorage, loginInfo: JmLoginInfo) {
-        let storedLoginInfo = try jmStoredLoginInfo(account: account)
-        let storedCookies = account.credential.cookieStorage()
-        if let url = URL(string: storedLoginInfo.baseURL),
-           let avs = storedCookies.cookies(for: url)?.first(where: { $0.name == "AVS" && !$0.value.isEmpty }),
-           avs.expiresDate.map({ $0 > Date() }) ?? true {
-            return (storedCookies, storedLoginInfo)
-        }
-
-        guard let password = account.credential.password?.nilIfEmpty else {
-            throw ComicContentError.loginRequired("JMComic 登录信息已失效，请重新登录。")
-        }
-
-        let cookies = HTTPCookieStorage.makeEphemeral()
-        let loginInfo = try await jmLoginInfo(username: account.username, password: password, cookies: cookies)
-        return (cookies, loginInfo)
-    }
-
-    /// Uses the stored JM session and, when the server reports `401`, signs in
-    /// again with the locally saved password before retrying the operation once.
-    /// Refreshed cookies are written back to the platform account so the next
-    /// launch starts from a valid session.
     func withJmAuthenticatedSession<T>(
         account: PlatformAccount,
         operation: (_ cookies: HTTPCookieStorage, _ loginInfo: JmLoginInfo) async throws -> T
     ) async throws -> T {
-        let context = try await jmAuthenticatedContext(account: account)
-        do {
-            return try await operation(context.cookies, context.loginInfo)
-        } catch where error.isTaskCancellation {
-            throw error
-        } catch {
-            guard jmIsLoginRequired(error),
-                  let password = account.credential.password?.nilIfEmpty else {
-                throw error
+        guard account.platform == .jmComic else { throw ComicContentError.loginRequired("请先登录 JMComic。") }
+        return try await withAuthenticatedSession(account) { current in
+            let base = current.credential.baseURL?.nilIfEmpty ?? jmBaseURLs.first ?? "https://18comic.vip"
+            let cookies = current.credential.cookieStorage()
+            guard let url = URL(string: base), url.scheme == "https",
+                  cookies.cookies(for: url)?.contains(where: { $0.name == "AVS" && !$0.value.isEmpty }) == true else {
+                throw ComicContentError.loginRequired(ComicPlatform.jmComic.reloginPrompt)
             }
-            let refreshedAccount = try await jmRelogin(account: account, password: password)
-            let refreshedContext = try await jmAuthenticatedContext(account: refreshedAccount)
-            return try await operation(refreshedContext.cookies, refreshedContext.loginInfo)
+            let result = try await operation(cookies, JmLoginInfo(baseURL: base, userID: current.credential.profile?.username))
+            try current.session?.updateCookies(cookies, for: current)
+            return result
         }
-    }
-
-    /// Re-authenticates with the saved password and persists the refreshed
-    /// cookies. Used on app launch and whenever a stored session is rejected.
-    @discardableResult
-    func refreshJmSession(account: PlatformAccount) async throws -> PlatformAccount {
-        guard account.platform == .jmComic else {
-            return account
-        }
-        if let password = account.credential.password?.nilIfEmpty {
-            return try await jmRelogin(account: account, password: password)
-        }
-
-        let context = try await jmAuthenticatedContext(account: account)
-        _ = try await jmJSON(path: "favorite", cookies: context.cookies, baseURL: context.loginInfo.baseURL)
-        return account
-    }
-
-    @discardableResult
-    func jmRelogin(account: PlatformAccount, password: String) async throws -> PlatformAccount {
-        let cookies = HTTPCookieStorage.makeEphemeral()
-        let loginInfo = try await jmLoginInfo(username: account.username, password: password, cookies: cookies)
-        var updatedAccount = account
-        updatedAccount.credential.password = password
-        updatedAccount.credential.cookies = storedCookies(from: cookies, baseURLs: [loginInfo.baseURL])
-        updatedAccount.credential.baseURL = loginInfo.baseURL
-        updatedAccount.credential.source = .api
-        var profile = updatedAccount.credential.profile ?? PlatformAccountProfile(email: nil, username: nil, nickname: nil)
-        if let userID = loginInfo.userID?.nilIfEmpty {
-            profile.username = userID
-        }
-        updatedAccount.credential.profile = profile
-        updatedAccount.loggedInAt = Date()
-        try PicaXSQLiteStore.upsertPlatformAccountOrThrow(updatedAccount)
-        NotificationCenter.default.post(name: .picaxPlatformAccountsDidChange, object: nil)
-        return updatedAccount
-    }
-
-    func jmIsLoginRequired(_ error: Error) -> Bool {
-        guard case ComicContentError.loginRequired = error else {
-            return false
-        }
-        return true
     }
 
     func loadJmComicDetail(item: ComicListItem) async throws -> ComicDetailInfo {
@@ -427,8 +339,7 @@ extension ComicContentService {
         let (data, response) = try await dataResponseWithRetry(for: request, cookies: cookies)
         if let httpResponse = response as? HTTPURLResponse {
             if httpResponse.statusCode == 401 {
-                let message = jmPlainErrorMessage(data) ?? "JMComic 登录状态无效。"
-                throw ComicContentError.loginRequired(message)
+                throw ComicContentError.loginRequired(ComicPlatform.jmComic.reloginPrompt)
             }
             if httpResponse.statusCode == 405 {
                 throw ComicContentError.server("JMComic API 地址已失效（HTTP 405），请前往“平台账号 → JMComic → 漫画源设置”更新 API 地址。")
@@ -440,6 +351,9 @@ extension ComicContentService {
 
         guard let envelope = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ComicContentError.invalidResponse("JMComic 响应不是 JSON 对象。")
+        }
+        if envelope.intValue(for: "code") == 401 {
+            throw ComicContentError.loginRequired(ComicPlatform.jmComic.reloginPrompt)
         }
         guard let encrypted = envelope["data"] as? String, !encrypted.isEmpty else {
             if let dataList = envelope["data"] as? [Any], dataList.isEmpty {
@@ -613,13 +527,6 @@ extension ComicContentService {
             result.append(normalized)
         }
         return result
-    }
-
-    func jmPlainErrorMessage(_ data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return String(data: data, encoding: .utf8)
-        }
-        return json["errorMsg"] as? String ?? json["message"] as? String
     }
 
     func jmComicItems(from value: Any, favoriteDate: Date? = nil) throws -> [ComicListItem] {

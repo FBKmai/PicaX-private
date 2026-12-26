@@ -50,7 +50,15 @@ struct PicaXApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG && os(iOS)
+            if DuoUITestFixture.isEnabled {
+                DuoUITestFixture()
+            } else {
+                rootContent
+            }
+            #else
             rootContent
+            #endif
         }
     }
 
@@ -89,10 +97,10 @@ struct PicaXApp: App {
                         platformAccountService.account(for: platform)
                     }
                     followUpdatesService.checkAutomaticallyIfNeeded()
-                    await webDAVSyncService.synchronizeAutomaticallyIfNeeded()
                     Task {
-                        await platformAccountService.autoLoginJmComicIfNeeded()
+                        await platformAccountService.restoreSessionsIfNeeded()
                     }
+                    await webDAVSyncService.synchronizeAutomaticallyIfNeeded()
                 }
                 .onChange(of: scenePhase) { newValue in
                     switch newValue {
@@ -104,7 +112,7 @@ struct PicaXApp: App {
                             await webDAVSyncService.synchronizeAutomaticallyIfNeeded()
                         }
                         Task {
-                            await platformAccountService.autoLoginJmComicIfNeeded()
+                            await platformAccountService.restoreSessionsIfNeeded()
                         }
                     case .background:
                         LanSuperResolutionCoordinator.shared.applicationDidEnterBackground()

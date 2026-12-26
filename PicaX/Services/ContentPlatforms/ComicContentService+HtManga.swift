@@ -37,13 +37,12 @@ extension ComicContentService {
 
     func loadHtMangaFavorites(account: PlatformAccount, folderID: String? = nil, page: Int = 1) async throws -> ComicFavoritePage {
         let base = htMangaBaseURL
-        let cookies = try htMangaCookieStorage(account: account)
         let folderID = folderID?.nilIfEmpty ?? "0"
         let page = max(page, 1)
         guard let url = URL(string: "\(base)/users-users_fav-page-\(page)-c-\(folderID.urlEncoded).html") else {
             throw ComicContentError.invalidURL("htmanga favorites")
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: base, userAgent: account.credential.userAgent), cookies: cookies)
+        let html = try await authenticatedWebPage(url: url, account: account, referer: base)
         let items = parseHtMangaList(html, baseURL: base, favoriteDate: Date())
         return ComicFavoritePage(items: items, page: page, hasMore: !items.isEmpty)
     }
@@ -53,11 +52,10 @@ extension ComicContentService {
             throw ComicContentError.loginRequired("绅士漫画收藏需要先登录平台账号。")
         }
         let base = htMangaBaseURL
-        let cookies = try htMangaCookieStorage(account: account)
         guard let url = URL(string: "\(base)/users-addfav-id-210814.html") else {
             throw ComicContentError.invalidURL("htmanga folders")
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: base, userAgent: account.credential.userAgent), cookies: cookies)
+        let html = try await authenticatedWebPage(url: url, account: account, referer: base)
         let folders = html.regexMatches(#"<option[^>]+value="([^"]+)"[^>]*>.*?</option>"#, options: [.dotMatchesLineSeparators]).compactMap { row -> PlatformFavoriteFolder? in
             guard let id = row.firstRegexCapture(#"value="([^"]+)""#), !id.isEmpty else { return nil }
             let title = row.strippingHTML
@@ -71,33 +69,18 @@ extension ComicContentService {
             throw ComicContentError.loginRequired("绅士漫画收藏需要先登录平台账号。")
         }
         let base = htMangaBaseURL
-        let cookies = try htMangaCookieStorage(account: account)
         guard let url = URL(string: "\(base)/users-save_fav-id-\(item.id).html") else {
             throw ComicContentError.invalidURL("htmanga favorite \(item.id)")
         }
         let body = "favc_id=\(folderID.urlEncoded)"
-        _ = try await requestData(
-            url: url,
-            method: "POST",
-            headers: webHeaders(referer: base, userAgent: account.credential.userAgent)
-                .merging(["Content-Type": "application/x-www-form-urlencoded"]) { _, new in new },
-            body: Data(body.utf8),
-            cookies: cookies
-        )
-    }
-
-    func htMangaLogin(account: PlatformAccount, baseURL: String, cookies: HTTPCookieStorage) async throws {
-        let storedCookies = try htMangaCookieStorage(account: account)
-        for cookie in storedCookies.cookies ?? [] {
-            cookies.setCookie(cookie)
-        }
+        _ = try await authenticatedWebPage(url: url, account: account, referer: base, form: body)
     }
 
     func htMangaLogin(username: String, password: String, baseURL: String, cookies: HTTPCookieStorage) async throws {
-        guard let url = URL(string: "\(baseURL)/users-check_login.html") else {
+        guard let url = URL(string: "\(baseURL)/users-check_login.html"), url.scheme == "https" else {
             throw ComicContentError.invalidURL("htmanga login")
         }
-        let bodyString = "login_name=\(username.urlEncoded)&login_pass=\(password.urlEncoded)"
+        let bodyString = "login_name=\(username.loginFormValue)&login_pass=\(password.loginFormValue)"
         let data = try await requestData(
             url: url,
             method: "POST",
@@ -105,16 +88,12 @@ extension ComicContentService {
             body: Data(bodyString.utf8),
             cookies: cookies
         )
-        guard let text = String(data: data, encoding: .utf8), text.contains("登錄成功") || text.contains("登录成功") else {
-            throw ComicContentError.loginRequired("绅士漫画登录失败。")
+        let text = String(decoding: data, as: UTF8.self)
+        if text.contains("登錄成功") || text.contains("登录成功") { return }
+        if ["密码错误", "密碼錯誤", "登錄失敗", "登录失败"].contains(where: { text.contains($0) }) {
+            throw ComicContentError.loginRequired("绅士漫画登录失败，请重新登录。")
         }
-    }
-
-    func htMangaCookieStorage(account: PlatformAccount) throws -> HTTPCookieStorage {
-        guard !account.credential.cookies.isEmpty else {
-            throw ComicContentError.loginRequired("绅士漫画登录状态无效，请重新登录。")
-        }
-        return account.credential.cookieStorage()
+        throw ComicContentError.invalidResponse("绅士漫画登录响应无法识别。")
     }
 
     func parseHtMangaList(_ html: String, baseURL: String, favoriteDate: Date? = nil) -> [ComicListItem] {

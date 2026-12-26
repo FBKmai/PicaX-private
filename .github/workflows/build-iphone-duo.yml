@@ -183,6 +183,17 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Export simulator screenshots and test summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/iPhoneDuo
+          if [[ -d Tests.xcresult ]]; then
+            xcrun xcresulttool get test-results summary --path Tests.xcresult > test-summary.json
+            xcrun xcresulttool export attachments --path Tests.xcresult --output-path Screenshots
+          fi
+
       - name: Upload build logs and simulator test results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -191,5 +202,7 @@ jobs:
           path: |
             build/iPhoneDuo/*.log
             build/iPhoneDuo/Tests.xcresult
+            build/iPhoneDuo/test-summary.json
+            build/iPhoneDuo/Screenshots
           if-no-files-found: ignore
           retention-days: 7

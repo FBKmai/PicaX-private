@@ -12,7 +12,8 @@ extension View {
 private struct AppLaunchExperienceModifier: ViewModifier {
     @Environment(\.openURL) private var openURL
     @EnvironmentObject private var releaseNotes: AppReleaseNotesStore
-    @AppStorage(AppBehaviorSettingsKey.checksUpdatesOnLaunch) private var checksUpdatesOnLaunch = true
+    @AppStorage(AppBehaviorSettingsKey.checksUpdatesOnLaunch) private var checksUpdatesOnLaunch = false
+    @AppStorage("updates.duo.lastNotifiedRun") private var lastNotifiedRun = 0
 
     let isReady: Bool
 
@@ -64,12 +65,12 @@ private struct AppLaunchExperienceModifier: ViewModifier {
             }
             .alert(item: $automaticUpdateAlert) { alert in
                 Alert(
-                    title: Text("发现新版本"),
+                    title: Text("有新的 Duo 构建"),
                     message: Text(alert.message),
-                    primaryButton: .default(Text("打开发布页")) {
+                    primaryButton: .default(Text("查看构建")) {
                         openURL(alert.releaseURL)
                     },
-                    secondaryButton: .cancel(Text("稍后"))
+                    secondaryButton: .cancel(Text("不再提醒此版"))
                 )
             }
 #if os(iOS)
@@ -134,15 +135,11 @@ private struct AppLaunchExperienceModifier: ViewModifier {
         didRunAutomaticUpdateCheck = true
 
         do {
-            let result = try await AppUpdateService.checkLatestRelease(
-                currentVersion: Bundle.main.appVersion
-            )
-            guard result.hasUpdate else { return }
-
-            automaticUpdateAlert = AutomaticUpdateAlert(
-                message: "当前版本 \(result.currentVersion)，最新版本 \(result.latestVersion)。可以前往发布页查看更新内容。",
-                releaseURL: result.releaseURL
-            )
+            guard let build = try await AppUpdateService.checkForUpdate(),
+                  !Task.isCancelled, checksUpdatesOnLaunch,
+                  build.number > lastNotifiedRun else { return }
+            lastNotifiedRun = build.number
+            automaticUpdateAlert = AutomaticUpdateAlert(message: build.message, releaseURL: build.url)
         } catch {
             // 自动检查更新不打断启动流程。
         }

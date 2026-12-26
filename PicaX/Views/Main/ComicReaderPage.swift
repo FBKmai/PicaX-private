@@ -171,6 +171,11 @@ struct ComicReaderPage: View {
 
     private var readerLifecycleContent: some View {
         readerPresentationContent
+            .modifier(ReadingBreakReminder(isReading: isReadingForBreakReminder) { minutes in
+                let wasPaging = isAutoPaging
+                if wasPaging { stopAutoPaging() }
+                showReaderToast("已阅读 \(minutes) 分钟，休息一下吧" + (wasPaging ? " · 自动翻页已暂停" : ""), duration: 4)
+            })
             .task {
                 await startReader()
             }
@@ -508,6 +513,15 @@ struct ComicReaderPage: View {
             let finalPageIndex = pagedCommentPageIndex(for: images) ?? max(images.count - 1, 0)
             return pagedPageIndex >= finalPageIndex
         }
+    }
+
+    private var isReadingForBreakReminder: Bool {
+#if os(iOS)
+        if batchRenderRequest != nil { return false }
+#endif
+        return containsChapterImages && presentedChapterSheetTab == nil && !showsPageBookmarks
+            && progressSelectionContext == nil && detailRequest == nil && imageCompareRequest == nil
+            && !showsBurnAfterReadingConfirmation && !(showsImageEnhancementPanel && showsReaderUI)
     }
 
     private var containsChapterImages: Bool {
@@ -2528,13 +2542,13 @@ struct ComicReaderPage: View {
         return viewModel.currentPageIndex >= images.count - 1
     }
 
-    private func showReaderToast(_ message: String) {
+    private func showReaderToast(_ message: String, duration: TimeInterval = 1.5) {
         readerToastTask?.cancel()
         withAnimation(.easeInOut(duration: 0.16)) {
             readerToastMessage = message
         }
         readerToastTask = Task {
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
             guard !Task.isCancelled else { return }
             await MainActor.run {
                 withAnimation(.easeInOut(duration: 0.16)) {

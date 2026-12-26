@@ -38,6 +38,7 @@ nonisolated enum ReaderSettingsKey {
     static let longPressZoomEnabled = "settings.reader.longPressZoomEnabled"
     static let longPressZoomScale = "settings.reader.longPressZoomScale"
     static let longPressZoomTriggerDuration = "settings.reader.longPressZoomTriggerDuration"
+    static let readingBreakMinutes = "settings.reader.readingBreakMinutes"
     static let autoPagingInterval = "settings.reader.autoPagingInterval"
     static let autoPagingDistancePercent = "settings.reader.autoPagingDistancePercent"
     static let smoothContinuousAutoPaging = "settings.reader.smoothContinuousAutoPaging"

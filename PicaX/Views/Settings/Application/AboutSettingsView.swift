@@ -7,22 +7,7 @@ struct AboutSettingsView: View {
     @State private var isCheckingUpdate = false
     @State private var updateAlert: AppUpdateAlert?
 
-    private static let buildEnvironment: [String: String] = {
-        guard let url = Bundle.main.url(
-            forResource: "PicaXBuildEnvironment",
-            withExtension: "plist"
-        ),
-        let data = try? Data(contentsOf: url),
-        let plist = try? PropertyListSerialization.propertyList(
-            from: data,
-            options: [],
-            format: nil
-        ) else {
-            return [:]
-        }
-
-        return plist as? [String: String] ?? [:]
-    }()
+    private static let buildEnvironment = AppUpdateService.buildEnvironment
 
     private var displayName: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
@@ -56,6 +41,9 @@ struct AboutSettingsView: View {
                 SettingsValueRow(title: "名称", value: displayName)
                 SettingsValueRow(title: "版本", value: appVersion)
                 SettingsValueRow(title: "构建", value: buildNumber)
+                if let number = Self.buildEnvironment["DuoRunNumber"] {
+                    SettingsValueRow(title: "Duo 构建", value: "#\(number)")
+                }
             }
 
             Section("编译信息") {
@@ -85,7 +73,7 @@ struct AboutSettingsView: View {
                 Button(action: beginUpdateCheck) {
                     HStack {
                         Label(
-                            isCheckingUpdate ? "正在检查更新" : "检查更新",
+                            isCheckingUpdate ? "正在检查更新" : "检查 Duo 更新",
                             systemImage: "arrow.triangle.2.circlepath"
                         )
                         Spacer()
@@ -113,7 +101,10 @@ struct AboutSettingsView: View {
 
             Section("开源") {
                 Link(destination: AppUpdateService.repositoryURL) {
-                    Label("开源地址", systemImage: "chevron.left.forwardslash.chevron.right")
+                    Label("Duo 开源地址", systemImage: "chevron.left.forwardslash.chevron.right")
+                }
+                Link(destination: AppUpdateService.upstreamURL) {
+                    Label("上游 PicaX 发布页（非 Duo 定制版）", systemImage: "arrow.up.right.square")
                 }
             }
 
@@ -162,7 +153,7 @@ struct AboutSettingsView: View {
             return Alert(
                 title: Text(alert.title),
                 message: Text(alert.message),
-                primaryButton: .default(Text("打开发布页")) {
+                primaryButton: .default(Text("查看构建")) {
                     openURL(releaseURL)
                 },
                 secondaryButton: .cancel(Text("好"))
@@ -186,19 +177,12 @@ struct AboutSettingsView: View {
         }
 
         do {
-            let result = try await AppUpdateService.checkLatestRelease(
-                currentVersion: appVersion
-            )
-            if result.hasUpdate {
-                updateAlert = AppUpdateAlert(
-                    title: "发现新版本",
-                    message: "当前版本 \(result.currentVersion)，最新版本 \(result.latestVersion)。可以前往发布页查看更新内容。",
-                    releaseURL: result.releaseURL
-                )
+            if let build = try await AppUpdateService.checkForUpdate() {
+                updateAlert = AppUpdateAlert(title: "有新的 Duo 构建", message: build.message, releaseURL: build.url)
             } else {
                 updateAlert = AppUpdateAlert(
-                    title: "已是最新版本",
-                    message: "当前版本 \(result.currentVersion) 已是最新版本。",
+                    title: "暂无可用更新",
+                    message: "没有更新且可下载的 Duo 构建。",
                     releaseURL: nil
                 )
             }

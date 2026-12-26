@@ -43,7 +43,6 @@ extension ComicContentService {
     }
 
     func loadEhentaiFavorites(account: PlatformAccount, folderID: String? = nil, page: Int = 1) async throws -> ComicFavoritePage {
-        let headers = try ehentaiAccountHeaders(account: account, referer: ehentaiBaseURL)
         let page = max(page, 1)
         let pageIndex = max(page - 1, 0)
         var queryItems = [String]()
@@ -57,10 +56,7 @@ extension ComicContentService {
         guard let url = URL(string: "\(ehentaiBaseURL)/\(path)") else {
             throw ComicContentError.invalidURL("ehentai favorites")
         }
-        let html = try await requestString(url: url, headers: headers)
-        guard !html.contains("You are not currently logged in") else {
-            throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
-        }
+        let html = try await authenticatedWebPage(url: url, account: account, referer: ehentaiBaseURL)
         let items = parseEhentaiGalleries(html, favoriteDate: Date())
         return ComicFavoritePage(items: items, page: page, hasMore: ehentaiHasNextPage(html))
     }
@@ -69,11 +65,10 @@ extension ComicContentService {
         guard let account else {
             throw ComicContentError.loginRequired("E-Hentai 收藏需要先登录平台账号。")
         }
-        let headers = try ehentaiAccountHeaders(account: account, referer: ehentaiBaseURL)
         guard let url = URL(string: "\(ehentaiBaseURL)/favorites.php") else {
             throw ComicContentError.invalidURL("ehentai favorite folders")
         }
-        let html = try await requestString(url: url, headers: headers)
+        let html = try await authenticatedWebPage(url: url, account: account, referer: ehentaiBaseURL)
         let names = parseEhentaiFavoriteFolderNames(html)
         return ([PlatformFavoriteFolder(id: "-1", title: "全部", subtitle: "E-Hentai 收藏夹", platform: .eHentai)] +
                 names.enumerated().map { index, title in
@@ -88,18 +83,12 @@ extension ComicContentService {
         guard let parts = ehentaiGalleryIDAndToken(from: item.id) else {
             throw ComicContentError.invalidURL(item.id)
         }
-        let headers = try ehentaiAccountHeaders(account: account, referer: item.id)
         let folder = folderID == "-1" ? "0" : folderID
         guard let url = URL(string: "\(ehentaiBaseURL)/gallerypopups.php?gid=\(parts.gid)&t=\(parts.token)&act=addfav") else {
             throw ComicContentError.invalidURL("ehentai favorite \(item.id)")
         }
         let body = "favcat=\(folder.urlEncoded)&favnote=&apply=Add+to+Favorites&update=1"
-        _ = try await requestData(
-            url: url,
-            method: "POST",
-            headers: headers.merging(["Content-Type": "application/x-www-form-urlencoded"]) { _, new in new },
-            body: Data(body.utf8)
-        )
+        _ = try await authenticatedWebPage(url: url, account: account, referer: item.id, form: body)
     }
 
     func parseEhentaiGalleries(_ html: String, favoriteDate: Date? = nil) -> [ComicListItem] {
@@ -203,11 +192,12 @@ extension ComicContentService {
     }
 
     func ehentaiAccountHeaders(account: PlatformAccount, referer: String) throws -> [String: String] {
-        let names = Set(account.credential.cookies.map(\.name))
+        let valid = account.credential.cookies.filter(\.isUsable)
+        let names = Set(valid.map(\.name))
         guard names.contains("ipb_member_id"), names.contains("ipb_pass_hash") else {
             throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
         }
-        let cookieHeader = ehentaiCookieHeader(cookies: account.credential.cookies)
+        let cookieHeader = ehentaiCookieHeader(cookies: valid)
         guard !cookieHeader.isEmpty else {
             throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
         }
@@ -217,7 +207,7 @@ extension ComicContentService {
 
     func ehentaiCookieHeader(cookies: [StoredHTTPCookie]) -> String {
         var values = [String: StoredHTTPCookie]()
-        for cookie in cookies where !cookie.name.isEmpty && !cookie.value.isEmpty {
+        for cookie in cookies where cookie.isUsable {
             if let current = values[cookie.name] {
                 let currentDomain = current.domain
                 if !cookie.domain.hasPrefix(".") && currentDomain.hasPrefix(".") {
@@ -431,7 +421,7 @@ extension ComicContentService {
     func ehentaiRequestHeaders(account: PlatformAccount?, referer: String) -> [String: String] {
         var headers = webHeaders(referer: referer, userAgent: account?.credential.userAgent)
         if let account {
-            let cookieHeader = ehentaiCookieHeader(cookies: account.credential.cookies)
+            let cookieHeader = ehentaiCookieHeader(cookies: valid)
             if !cookieHeader.isEmpty {
                 headers["Cookie"] = cookieHeader
             }

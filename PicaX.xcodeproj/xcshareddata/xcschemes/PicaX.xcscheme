@@ -50,6 +50,17 @@
                ReferencedContainer = "container:PicaX.xcodeproj">
             </BuildableReference>
          </TestableReference>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "6D9FF3652FF04000008AA850"
+               BuildableName = "PicaXUITests.xctest"
+               BlueprintName = "PicaXUITests"
+               ReferencedContainer = "container:PicaX.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction

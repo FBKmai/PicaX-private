@@ -2,13 +2,20 @@ import CFNetwork
 import Foundation
 
 extension ComicContentService {
-    func requestJSON(url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil) async throws -> [String: Any] {
-        let data = try await requestData(url: url, method: method, headers: headers, body: body)
+    func requestJSON(url: URL, method: String = "GET", headers: [String: String] = [:], body: Data? = nil, cookies: HTTPCookieStorage? = nil) async throws -> [String: Any] {
+        let data = try await requestData(url: url, method: method, headers: headers, body: body, cookies: cookies)
         let object = try JSONSerialization.jsonObject(with: data)
         guard let json = object as? [String: Any] else {
             throw ComicContentError.invalidResponse("接口返回不是 JSON 对象。")
         }
+        if json.intValue(for: "code") == 401 { throw ComicContentError.server("HTTP 401") }
+        if Self.isRejectedExchange(url: url, json: json) {
+            throw ComicContentError.loginRequired("登录信息已失效，请重新登录。")
+        }
         if let message = json["message"] as? String, message != "success" {
+            if url.path.hasSuffix("/auth/sign-in") || url.path.hasSuffix("/auth/refresh") {
+                throw ComicContentError.server("登录请求失败，请检查登录信息后重试。")
+            }
             throw ComicContentError.server(message)
         }
         return json
@@ -27,28 +34,47 @@ extension ComicContentService {
         request.httpMethod = method
         request.httpBody = body
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-        if let cookies {
+        if cookies != nil || headers.keys.contains(where: { ["cookie", "authorization"].contains($0.lowercased()) }) {
+            request.httpShouldHandleCookies = false
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+        }
+        if let cookies, request.value(forHTTPHeaderField: "Cookie") == nil {
             let cookieHeader = HTTPCookie.requestHeaderFields(with: cookies.cookies(for: url) ?? [])
             cookieHeader.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         }
         let (data, response) = try await dataResponseWithRetry(for: request, cookies: cookies)
         if let httpResponse = response as? HTTPURLResponse {
+            if httpResponse.statusCode == 400, url.path.contains("/auth/"),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               Self.isRejectedExchange(url: url, json: json) {
+                throw ComicContentError.loginRequired("登录信息已失效，请重新登录。")
+            }
             guard (200..<300).contains(httpResponse.statusCode) else {
                 throw ComicContentError.server("HTTP \(httpResponse.statusCode)")
+            }
+            if !request.httpShouldHandleCookies, let destination = httpResponse.url,
+               destination.path != url.path, ["/users-login.html", "/login"].contains(destination.path.lowercased()) {
+                throw ComicContentError.loginRequired("登录信息已失效，请重新登录。")
             }
         }
         return data
     }
 
+    private nonisolated static func isRejectedExchange(url: URL, json: [String: Any]) -> Bool {
+        guard url.path == "/auth/sign-in" || url.path == "/api/v2/auth/refresh" else { return false }
+        let reason = (json["error"] as? String ?? json["message"] as? String ?? "").lowercased()
+        return ["invalid_grant", "invalid_token", "invalid refresh token", "invalid credentials",
+                "invalid email or password", "invalid password"].contains(reason)
+    }
+
     func dataResponseWithRetry(for request: URLRequest, cookies: HTTPCookieStorage?) async throws -> (Data, URLResponse) {
         var lastError: Error?
-        let attempts = AppNetworkSettings.retryAttempts
+        // A timed-out login, token exchange or favorite toggle may already have been applied.
+        let attempts = !request.httpShouldHandleCookies && request.httpMethod == "POST" ? 1 : AppNetworkSettings.retryAttempts
 
         for attempt in 0..<attempts {
             do {
                 let (data, response) = try await networkData(for: request)
-                saveCookies(from: response, requestURL: request.url, cookies: cookies)
-
                 if let httpResponse = response as? HTTPURLResponse,
                    shouldRetry(statusCode: httpResponse.statusCode),
                    attempt < attempts - 1 {
@@ -56,6 +82,9 @@ extension ComicContentService {
                     continue
                 }
 
+                if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                    saveCookies(from: response, requestURL: response.url, cookies: cookies)
+                }
                 return (data, response)
             } catch where error.isTaskCancellation {
                 throw error
@@ -72,13 +101,6 @@ extension ComicContentService {
 
     func shouldRetry(statusCode: Int) -> Bool {
         statusCode == 408 || statusCode == 429 || (500..<600).contains(statusCode)
-    }
-
-    func isUnauthorized(_ error: Error) -> Bool {
-        if case ComicContentError.server(let message) = error {
-            return message == "HTTP 401" || message == "HTTP 403"
-        }
-        return false
     }
 
     func saveCookies(from response: URLResponse, requestURL: URL?, cookies: HTTPCookieStorage?) {

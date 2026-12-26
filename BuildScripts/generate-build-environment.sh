@@ -83,6 +83,9 @@ fi
 set_string BuildTime "$(/bin/date '+%Y-%m-%d %H:%M:%S %z')"
 set_string BuildCommit "${build_commit_short}"
 set_string BuildCommitFull "${build_commit}"
+if [ -n "${PICAX_DUO_RUN_NUMBER:-}" ]; then
+    set_string DuoRunNumber "${PICAX_DUO_RUN_NUMBER}"
+fi
 set_string BuildHostName "${host_name}"
 set_string BuildUser "${USER:-unknown}"
 set_string BuildHostOS "${os_name} ${os_version} (${os_build})"

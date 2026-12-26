@@ -69,6 +69,17 @@ enum ComicPlatform: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    nonisolated var supportsPasswordLogin: Bool {
+        switch self {
+        case .picacg, .jmComic, .htManga: true
+        case .nhentai, .eHentai, .hitomi, .local: false
+        }
+    }
+
+    nonisolated var supportsSessionCheck: Bool {
+        supportsPasswordLogin || self == .nhentai || self == .eHentai
+    }
+
     var loginHint: String {
         switch self {
         case .eHentai:
@@ -148,6 +159,14 @@ nonisolated struct PlatformAccount: Codable, Equatable, Identifiable, Sendable {
     var username: String
     var credential: PlatformCredential
     var loggedInAt: Date
+    // Runtime identity only. A stale copy must not refresh a different login.
+    var session: PlatformAccountSession?
+
+    var recoveryPassword: String? {
+        guard platform.supportsPasswordLogin, credential.source != .web,
+              !username.isEmpty, let password = credential.password, !password.isEmpty else { return nil }
+        return password
+    }
 
     var id: ComicPlatform { platform }
 
@@ -192,7 +211,10 @@ nonisolated struct PlatformAccount: Codable, Equatable, Identifiable, Sendable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(platform, forKey: .platform)
         try container.encode(username, forKey: .username)
-        try container.encode(credential, forKey: .credential)
+        // Only PlatformCredentialSecrets (Keychain) should encode a password.
+        var metadata = credential
+        metadata.password = nil
+        try container.encode(metadata, forKey: .credential)
         try container.encode(loggedInAt, forKey: .loggedInAt)
     }
 }
@@ -267,7 +289,7 @@ nonisolated struct PlatformCredential: Codable, Equatable, Sendable {
 
     func cookieStorage() -> HTTPCookieStorage {
         let storage = HTTPCookieStorage.makeEphemeral()
-        for cookie in cookies.compactMap(\.httpCookie) {
+        for cookie in cookies.filter(\.isUsable).compactMap(\.httpCookie) {
             storage.setCookie(cookie)
         }
         return storage
@@ -328,6 +350,10 @@ nonisolated struct StoredHTTPCookie: Codable, Equatable, Identifiable, Sendable 
             expiresDate: cookie.expiresDate,
             isSecure: cookie.isSecure
         )
+    }
+
+    var isUsable: Bool {
+        !name.isEmpty && !value.isEmpty && (expiresDate.map { $0 > Date() } ?? true)
     }
 
     var httpCookie: HTTPCookie? {

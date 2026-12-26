@@ -167,6 +167,12 @@ struct ReaderSettingsView: View {
             }
 
             Section {
+                ReadingBreakPicker()
+            } footer: {
+                Text("仅在前台阅读时计时，切换章节不清零。到时显示提示并暂停自动翻页，不会退出阅读器。")
+            }
+
+            Section {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("翻页间隔 \(autoPagingInterval, specifier: "%.0f") 秒")
                     Slider(value: $autoPagingInterval, in: 1...30, step: 1)

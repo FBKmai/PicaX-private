@@ -135,6 +135,8 @@ struct ReaderOptionsMenu: View {
                 )
             }
 
+            ReadingBreakPicker()
+
             if let deletesLocalDownloadOnExit {
                 Section("本地下载") {
                     Button(action: onToggleBurnAfterReading) {

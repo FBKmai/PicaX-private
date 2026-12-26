@@ -19,6 +19,30 @@ final class JmSessionTests: XCTestCase {
         XCTAssertEqual(folders.map(\.id), ["0", "42"])
     }
 
+    func testRejectedJmCookieRenewsOnceAndStaleSnapshotReusesNewCookie() async throws {
+        try XCTSkipUnless(PlatformFeatureSettings.jmAutoLogin())
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [JmSessionURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let service = ComicContentService(session: session)
+        var initial = try await service.validateLogin(platform: .jmComic, username: "member", password: "example")
+        let index = try XCTUnwrap(initial.credential.cookies.firstIndex { $0.name == "AVS" })
+        initial.credential.cookies[index].value = "expired"
+        var saves = 0
+        let accounts = PlatformAccountService(store: .init(
+            load: { [.jmComic: initial] },
+            save: { _ in saves += 1 },
+            delete: { _ in XCTFail("Unexpected logout") }
+        ))
+        let stale = try XCTUnwrap(accounts.account(for: .jmComic))
+        await accounts.restoreSessionsIfNeeded(service: service)
+        XCTAssertNil(accounts.lastJmAutoLoginError)
+        let folders = try await service.loadJmComicFavoriteFolders(account: stale)
+        XCTAssertEqual(folders.map(\.id), ["0", "42"])
+        XCTAssertEqual(saves, 1)
+    }
+
     func testEphemeralCookieStoresKeepAccountsIsolated() throws {
         let url = try XCTUnwrap(URL(string: "https://www.cdnhjk.net/"))
         let first = HTTPCookieStorage.makeEphemeral()

@@ -13,7 +13,7 @@ struct ComicContentService: Sendable {
         if let providedSession {
             return try await providedSession.data(for: request)
         }
-        return try await AppProxyNetwork.shared.data(for: request)
+        return try await AppProxyNetwork.shared.data(for: request, purpose: request.httpShouldHandleCookies ? .api : .account)
     }
 
     nonisolated func warmNhentaiTagNameCache(for items: [ComicListItem]) {
@@ -174,18 +174,21 @@ struct ComicContentService: Sendable {
     }
 
     func validateLogin(platform: ComicPlatform, username: String, password: String) async throws -> PlatformAccount {
+        try await signIn(platform: platform, username: username, password: password, restoringBaseURL: nil)
+    }
+
+    func signIn(platform: ComicPlatform, username: String, password: String, restoringBaseURL: String?) async throws -> PlatformAccount {
         let trimmedUsername = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedPassword = password.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedUsername.isEmpty else {
             throw PlatformAccountError.emptyUsername
         }
-        guard !trimmedPassword.isEmpty else {
+        guard !password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PlatformAccountError.emptyPassword
         }
 
         switch platform {
         case .picacg:
-            let token = try await picacgLoginToken(email: trimmedUsername, password: trimmedPassword)
+            let token = try await picacgLoginToken(email: trimmedUsername, password: password)
             let profile = try await loadPicacgProfile(token: token)
             let account = PlatformAccount(
                 platform: platform,
@@ -194,7 +197,7 @@ struct ComicContentService: Sendable {
                     token: token,
                     refreshToken: nil,
                     tokenType: nil,
-                    password: nil,
+                    password: password,
                     cookies: [],
                     userAgent: nil,
                     baseURL: "https://picaapi.picacomic.com",
@@ -208,7 +211,10 @@ struct ComicContentService: Sendable {
             return account
         case .htManga:
             let cookies = HTTPCookieStorage.makeEphemeral()
-            try await htMangaLogin(username: trimmedUsername, password: trimmedPassword, baseURL: htMangaBaseURL, cookies: cookies)
+            let base = restoringBaseURL ?? htMangaBaseURL
+            try await htMangaLogin(username: trimmedUsername, password: password, baseURL: base, cookies: cookies)
+            let saved = storedCookies(from: cookies, baseURLs: [base])
+            guard !saved.isEmpty else { throw PlatformAccountError.emptyCredential }
             let account = PlatformAccount(
                 platform: platform,
                 username: trimmedUsername,
@@ -216,15 +222,14 @@ struct ComicContentService: Sendable {
                     token: nil,
                     refreshToken: nil,
                     tokenType: nil,
-                    password: nil,
-                    cookies: storedCookies(from: cookies, baseURLs: [htMangaBaseURL]),
+                    password: password,
+                    cookies: saved,
                     userAgent: nil,
-                    baseURL: htMangaBaseURL,
+                    baseURL: base,
                     source: .api,
                     profile: PlatformAccountProfile(email: nil, username: trimmedUsername, nickname: nil)
                 )
             )
-            guard account.hasReusableCredential else { throw PlatformAccountError.emptyCredential }
             return account
         case .nhentai:
             throw ComicContentError.loginRequired("NHentai 账号校验需要 Web 登录后的 access_token，请通过网页登录。")
@@ -232,7 +237,9 @@ struct ComicContentService: Sendable {
             throw ComicContentError.loginRequired("E-Hentai 账号校验需要网页登录 cookie，请通过网页登录。")
         case .jmComic:
             let cookies = HTTPCookieStorage.makeEphemeral()
-            let loginInfo = try await jmLoginInfo(username: trimmedUsername, password: trimmedPassword, cookies: cookies)
+            let loginInfo = try await jmLoginInfo(username: trimmedUsername, password: password, cookies: cookies, restoringBaseURL: restoringBaseURL)
+            let saved = storedCookies(from: cookies, baseURLs: [loginInfo.baseURL])
+            guard saved.contains(where: { $0.name == "AVS" && $0.isUsable }) else { throw PlatformAccountError.emptyCredential }
             let account = PlatformAccount(
                 platform: platform,
                 username: trimmedUsername,
@@ -240,16 +247,15 @@ struct ComicContentService: Sendable {
                     token: nil,
                     refreshToken: nil,
                     tokenType: nil,
-                    password: trimmedPassword,
-                    cookies: storedCookies(from: cookies, baseURLs: [loginInfo.baseURL]),
+                    password: password,
+                    cookies: saved,
                     userAgent: nil,
                     baseURL: loginInfo.baseURL,
                     source: .api,
                     profile: PlatformAccountProfile(email: nil, username: loginInfo.userID, nickname: trimmedUsername)
                 )
             )
-            guard account.hasReusableCredential else { throw PlatformAccountError.emptyCredential }
-            if UserDefaults.standard.bool(forKey: PlatformFeatureSettingsKey.jmAutoCheckIn) {
+            if restoringBaseURL == nil, UserDefaults.standard.bool(forKey: PlatformFeatureSettingsKey.jmAutoCheckIn) {
                 _ = try? await jmComicCheckIn(account: account)
             }
             return account
@@ -472,8 +478,9 @@ struct ComicContentService: Sendable {
     }
 
     func loadPicacgProfile(account: PlatformAccount?) async throws -> PicacgUserProfile {
-        let token = try await picacgToken(account: account)
-        return try await loadPicacgProfile(token: token)
+        try await withPicacgToken(account: account) { token in
+            try await loadPicacgProfile(token: token)
+        }
     }
 
     func loadPicacgProfile(token: String) async throws -> PicacgUserProfile {
@@ -485,8 +492,7 @@ struct ComicContentService: Sendable {
     }
 
     func loadPicacgUserComments(account: PlatformAccount?, page: Int = 1) async throws -> PicacgUserCommentsPageData {
-        let token = try await picacgToken(account: account)
-        let json = try await picacgJSON(path: "users/my-comments?page=\(max(page, 1))", token: token)
+        let json = try await picacgJSON(path: "users/my-comments?page=\(max(page, 1))", account: account)
         guard let comments = json.value(at: ["data", "comments"]) as? [String: Any],
               let docs = comments["docs"] as? [[String: Any]] else {
             throw ComicContentError.invalidResponse("PicACG 我的评论响应缺少 comments。")
@@ -499,8 +505,7 @@ struct ComicContentService: Sendable {
     }
 
     func picacgPunchIn(account: PlatformAccount?) async throws {
-        let token = try await picacgToken(account: account)
-        _ = try await picacgJSON(path: "users/punch-in", method: "POST", token: token)
+        _ = try await picacgJSON(path: "users/punch-in", method: "POST", account: account)
     }
 
     func jmComicCheckIn(account: PlatformAccount?) async throws -> String {
@@ -547,14 +552,14 @@ struct ComicContentService: Sendable {
     }
 
     func testPicacgAPIChannels(account: PlatformAccount?) async throws -> [SourceRouteSpeedTestResult] {
-        let token = try await picacgToken(account: account)
+        _ = try await picacgToken(account: account)
         var results: [SourceRouteSpeedTestResult] = []
 
         for channel in ["1", "2", "3"] {
             try Task.checkCancellation()
             let startedAt = Date()
             do {
-                _ = try await picacgJSON(path: "categories", token: token, appChannel: channel)
+                _ = try await picacgJSON(path: "categories", account: account, appChannel: channel)
                 results.append(
                     SourceRouteSpeedTestResult(
                         id: channel,

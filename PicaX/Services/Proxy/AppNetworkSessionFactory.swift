@@ -3,6 +3,7 @@ import Network
 
 nonisolated enum AppNetworkPurpose: Hashable {
     case api
+    case account
     case image
     case probe
     case subscription
@@ -54,7 +55,9 @@ nonisolated final class AppNetworkSessionFactory: @unchecked Sendable {
             for: route,
             purpose: purpose
         )
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration,
+                                 delegate: purpose == .account ? AccountRedirectDelegate() : nil,
+                                 delegateQueue: nil)
         sessions[key] = session
         return session
     }
@@ -90,7 +93,7 @@ nonisolated final class AppNetworkSessionFactory: @unchecked Sendable {
             configuration.httpMaximumConnectionsPerHost = 6
             configuration.timeoutIntervalForRequest = 30
             configuration.timeoutIntervalForResource = 60
-        case .image:
+        case .image, .account:
             configuration = .ephemeral
             configuration.requestCachePolicy =
                 .reloadIgnoringLocalCacheData
@@ -107,7 +110,7 @@ nonisolated final class AppNetworkSessionFactory: @unchecked Sendable {
             configuration.timeoutIntervalForResource = 30
             configuration.urlCache = nil
         }
-        if purpose == .subscription {
+        if purpose == .subscription || purpose == .account {
             configuration.httpShouldSetCookies = false
             configuration.httpCookieStorage = nil
             configuration.urlCredentialStorage = nil
@@ -165,4 +168,21 @@ nonisolated final class AppNetworkSessionFactory: @unchecked Sendable {
 
     private let lock = NSLock()
     private var sessions = [SessionKey: URLSession]()
+}
+
+// A 307/308 redirect can carry the original sign-in body even if auth headers are stripped.
+private nonisolated final class AccountRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let from = response.url, let to = request.url,
+              to.scheme?.lowercased() == "https", from.host?.lowercased() == to.host?.lowercased(),
+              (from.port ?? 443) == (to.port ?? 443) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
 }

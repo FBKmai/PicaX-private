@@ -1,0 +1,53 @@
+#if DEBUG && os(iOS)
+import Foundation
+import SwiftUI
+
+struct DuoUITestFixture: View {
+    static let isEnabled = ProcessInfo.processInfo.arguments.contains("-PicaXDuoUITests")
+    private static let chapters = (1...200).map { number in
+        ComicChapter(id: "fixture-\(number)", title: "第\(number)集", subtitle: nil)
+    }
+
+    @Environment(\.horizontalSizeClass) private var widthClass
+    @State private var presentedTab: ReaderChapterSheetTab?
+    @State private var selections: [Int] = []
+    @StateObject private var accounts = PlatformAccountService(store: .init(
+        load: { [:] }, save: { _ in }, delete: { _ in }
+    ))
+
+    var body: some View {
+        PicaxNavigationContainer {
+            VStack(spacing: 24) {
+                Button("章节") { presentedTab = .chapters }
+                    .accessibilityIdentifier("duo.openChapters")
+                    .accessibilityValue(widthClass == .regular ? "regular" : "compact")
+
+                if let index = selections.last {
+                    Text(verbatim: "onSelect(\(index)) #\(selections.count)")
+                        .accessibilityIdentifier("duo.selection")
+                }
+
+                NavigationLink("平台账号") {
+                    PlatformAccountsSettingsView()
+                        .environmentObject(accounts)
+                }
+                .accessibilityIdentifier("duo.openPlatforms")
+            }
+            .sheet(item: $presentedTab) { tab in
+                ReaderChapterPickerSheet(
+                    chapters: Self.chapters,
+                    selectedIndex: 62,
+                    initialTab: tab,
+                    listContext: nil,
+                    onSelectReadingListEntry: { _ in }
+                ) { index in
+                    presentedTab = nil
+                    selections.append(index)
+                }
+                .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-PicaXLargeText") ? .accessibility3 : .large)
+                .picaxPresentationDetents([.medium, .large])
+            }
+        }
+    }
+}
+#endif

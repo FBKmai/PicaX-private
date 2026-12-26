@@ -77,6 +77,8 @@ nonisolated struct PicaXBackup: Codable, Sendable {
     var includedContent: [BackupContentKind]
     var defaults: [String: BackupDefaultValue]
     var downloadFiles: [BackupFile]
+    // Third-party import only. Excluded from CodingKeys, archives and UserDefaults.
+    var importedAccounts: [PlatformAccount]?
 
     var contentSelection: Set<BackupContentKind> {
         Set(includedContent)
@@ -388,13 +390,15 @@ enum BackupService {
             guard let contentKind = contentKind(for: key) else { return false }
             return selectedContent.contains(contentKind)
         }
-        return PicaXBackup(
+        var filtered = PicaXBackup(
             formatVersion: backup.formatVersion,
             createdAt: backup.createdAt,
             includedContent: orderedContent,
             defaults: defaults,
             downloadFiles: selectedContent.contains(.downloads) ? backup.downloadFiles : []
         )
+        if selectedContent.contains(.accounts) { filtered.importedAccounts = backup.importedAccounts }
+        return filtered
     }
 
     private static func decodeBackup(from data: Data) throws -> PicaXBackup {
@@ -488,21 +492,25 @@ enum BackupService {
 
         var sqlite = PicaXSQLiteRestorePayload()
         if includedContent.contains(.accounts) {
-            let imported: [PlatformAccount] = try requiredArray(
+            let imported: [PlatformAccount] = try backup.importedAccounts ?? requiredArray(
                 in: backup,
                 key: "picax.platformAccounts",
                 id: { $0.platform.id }
             )
             var local = PicaXSQLiteStore.loadPlatformAccounts()
             var didChangeAccounts = false
-            for importedAccount in imported {
+            for var importedAccount in imported {
+                importedAccount.credential.password = importedAccount.recoveryPassword
                 if importedAccount.credential.hasSensitiveData {
                     if mode == .overwrite || local[importedAccount.platform] == nil {
                         local[importedAccount.platform] = importedAccount
                         didChangeAccounts = true
                     }
                 } else if mode == .overwrite,
-                          let localAccount = local[importedAccount.platform] {
+                          let localAccount = local[importedAccount.platform],
+                          localAccount.username == importedAccount.username,
+                          localAccount.credential.source == importedAccount.credential.source,
+                          localAccount.credential.baseURL == importedAccount.credential.baseURL {
                     var restoredAccount = importedAccount
                     restoredAccount.credential = importedAccount.credential
                         .removingSecrets()

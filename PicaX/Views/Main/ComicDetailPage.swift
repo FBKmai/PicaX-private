@@ -372,12 +372,9 @@ private struct ComicDetailContent: View {
             if showsChaptersAsSection, !detail.chapters.isEmpty {
                 Section {
                     ForEach(sortedChapterDisplayItems) { item in
-                        Button {
+                        ComicChapterButton(chapter: item.chapter) {
                             readerTarget = ComicReaderTarget(chapterIndex: item.originalIndex, ignoresProgress: true)
-                        } label: {
-                            ComicChapterRow(chapter: item.chapter)
                         }
-                        .buttonStyle(.plain)
                     }
                 } header: {
                     ComicChaptersSectionHeader(
@@ -803,14 +800,12 @@ private struct ChapterListSheet: View {
                 Section {
                     ForEach(sortedChapterDisplayItems) { item in
                         if let onSelect {
-                            Button {
+                            ComicChapterButton(chapter: item.chapter) {
                                 onSelect(item.originalIndex)
-                            } label: {
-                                ComicChapterRow(chapter: item.chapter)
                             }
-                            .buttonStyle(.plain)
                         } else {
                             ComicChapterRow(chapter: item.chapter)
+                                .listRowInsets(EdgeInsets())
                         }
                     }
                 } header: {
@@ -902,17 +897,37 @@ private struct ComicChaptersSectionHeader: View {
     }
 }
 
-struct ComicChapterRow: View {
+struct ComicChapterButton: View {
     let chapter: ComicChapter
+    var isCurrent = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ComicChapterRow(chapter: chapter, isCurrent: isCurrent)
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+    }
+}
+
+struct ComicChapterRow: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let chapter: ComicChapter
+    var isCurrent = false
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "doc.text")
-                .foregroundStyle(.secondary)
-                .frame(width: 22)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: "doc.text")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(chapter.title)
                     .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = chapter.subtitle, !subtitle.isEmpty {
                     Text(subtitle)
                         .font(.caption)
@@ -920,9 +935,19 @@ struct ComicChapterRow: View {
                         .lineLimit(1)
                 }
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isCurrent {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(.blue)
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.vertical, 4)
+        // Keep the insets inside the button label so the entire cell is tappable.
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

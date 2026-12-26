@@ -42,51 +42,56 @@ extension ComicContentService {
     }
 
     func loadNhentaiFavorites(account: PlatformAccount, page: Int = 1) async throws -> ComicFavoritePage {
-        let headers = try nhentaiAuthHeaders(account: account)
         let page = max(page, 1)
-        guard let url = URL(string: "https://nhentai.net/api/v2/favorites?page=\(page)") else {
-            throw ComicContentError.invalidURL("nhentai favorites")
-        }
-        let json: [String: Any]
-        do {
-            json = try await requestJSON(url: url, headers: headers)
-        } catch {
-            guard isUnauthorized(error), let refreshedHeaders = try await refreshedNhentaiAuthHeaders(account: account) else {
-                throw error
-            }
-            json = try await requestJSON(url: url, headers: refreshedHeaders)
-        }
+        let json = try await nhentaiFavoritesJSON(account: account, page: page)
         let items = try nhentaiItems(from: json, favoriteDate: Date())
         let pageCount = json.intValue(for: "num_pages")
         return ComicFavoritePage(items: items, page: page, hasMore: pageCount.map { page < $0 } ?? !items.isEmpty)
+    }
+
+    func nhentaiFavoritesJSON(account: PlatformAccount, page: Int) async throws -> [String: Any] {
+        guard let url = URL(string: "https://nhentai.net/api/v2/favorites?page=\(page)") else {
+            throw ComicContentError.invalidURL("nhentai favorites")
+        }
+        return try await withAuthenticatedSession(account) { current in
+            let received = HTTPCookieStorage.makeEphemeral()
+            let result = try await requestJSON(url: url, headers: nhentaiAuthHeaders(account: current), cookies: received)
+            try current.session?.updateCookies(received, for: current)
+            return result
+        }
     }
 
     func addNhentaiFavorite(item: ComicListItem, account: PlatformAccount?) async throws {
         guard let account else {
             throw ComicContentError.loginRequired("NHentai 收藏需要先登录平台账号。")
         }
-        let headers = try nhentaiAuthHeaders(account: account)
         guard let url = URL(string: "https://nhentai.net/api/v2/galleries/\(item.id)/favorite") else {
             throw ComicContentError.invalidURL("nhentai favorite \(item.id)")
         }
-        do {
-            _ = try await requestData(url: url, method: "POST", headers: headers)
-        } catch {
-            guard isUnauthorized(error), let refreshedHeaders = try await refreshedNhentaiAuthHeaders(account: account) else {
-                throw error
-            }
-            _ = try await requestData(url: url, method: "POST", headers: refreshedHeaders)
+        try await withAuthenticatedSession(account) { current in
+            let received = HTTPCookieStorage.makeEphemeral()
+            _ = try await requestData(url: url, method: "POST", headers: nhentaiAuthHeaders(account: current), cookies: received)
+            try current.session?.updateCookies(received, for: current)
         }
     }
 
+    func nhentaiToken(_ name: String, stored: String?, account: PlatformAccount) -> String? {
+        let matching = account.credential.cookies.filter { $0.name == name }
+        // Web login also copies the cookie value into a token field. Respect its expiry there too.
+        if !matching.isEmpty { return matching.first(where: \.isUsable)?.value.nilIfEmpty }
+        return stored?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
     func nhentaiAuthHeaders(account: PlatformAccount) throws -> [String: String] {
-        let token = account.credential.token?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ??
-            account.credential.cookies.first { $0.name == "access_token" }?.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        guard let token else {
+        let token = nhentaiToken("access_token", stored: account.credential.token, account: account)
+        let hasSession = account.credential.cookies.contains {
+            $0.name == "sessionid" && $0.isUsable && $0.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased() == "nhentai.net"
+        }
+        guard token != nil || hasSession else {
             throw ComicContentError.loginRequired("NHentai 登录状态无效，请重新登录。")
         }
         var headers = nhentaiAPIHeaders(userAgent: account.credential.userAgent)
-        headers["Authorization"] = "User \(token)"
+        if let token { headers["Authorization"] = "User \(token)" }
         let cookieHeader = nhentaiCookieHeader(account: account, accessToken: token)
         if !cookieHeader.isEmpty {
             headers["Cookie"] = cookieHeader
@@ -94,10 +99,10 @@ extension ComicContentService {
         return headers
     }
 
-    func refreshedNhentaiAuthHeaders(account: PlatformAccount) async throws -> [String: String]? {
-        let refreshToken = account.credential.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ??
-            account.credential.cookies.first { $0.name == "refresh_token" }?.value.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-        guard let refreshToken else { return nil }
+    func refreshNhentaiSession(account: PlatformAccount) async throws -> PlatformAccount {
+        guard let refreshToken = nhentaiToken("refresh_token", stored: account.credential.refreshToken, account: account) else {
+            throw ComicContentError.loginRequired(ComicPlatform.nhentai.reloginPrompt)
+        }
         guard let url = URL(string: "https://nhentai.net/api/v2/auth/refresh") else {
             throw ComicContentError.invalidURL("nhentai refresh")
         }
@@ -114,7 +119,7 @@ extension ComicContentService {
             body: body
         )
         guard let token = (json["access_token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else {
-            return nil
+            throw ComicContentError.invalidResponse("NHentai 续期响应缺少登录信息。")
         }
         let nextRefreshToken = (json["refresh_token"] as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -130,9 +135,9 @@ extension ComicContentService {
         updatedAccount.credential.cookies.append(
             StoredHTTPCookie(name: "refresh_token", value: nextRefreshToken, domain: ".nhentai.net", isSecure: true)
         )
-        try PicaXSQLiteStore.upsertPlatformAccountOrThrow(updatedAccount)
-        NotificationCenter.default.post(name: .picaxPlatformAccountsDidChange, object: nil)
-        return try nhentaiAuthHeaders(account: updatedAccount)
+        updatedAccount.credential.password = nil
+        updatedAccount.loggedInAt = Date()
+        return updatedAccount
     }
 
     func nhentaiCookieHeader(

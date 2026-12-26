@@ -61,6 +61,7 @@ xcodebuild build \
   -project "$PROJECT" \
   -scheme PicaX \
   -configuration Release \
+  PICAX_DUO_RUN_NUMBER="${GITHUB_RUN_NUMBER:-}" \
   -sdk iphoneos \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED_DATA" \

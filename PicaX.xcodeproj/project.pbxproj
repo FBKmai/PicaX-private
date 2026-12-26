@@ -39,6 +39,13 @@
 			remoteGlobalIDString = 6D9FF2322FEEA844008AA850;
 			remoteInfo = PicaX;
 		};
+		6D9FF3662FF04000008AA850 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6D9FF22B2FEEA844008AA850 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6D9FF2322FEEA844008AA850;
+			remoteInfo = PicaX;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -71,6 +78,7 @@
 		6D9FF2622FEEB200008AA850 /* PicaX Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "PicaX Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D9FF3052FF01000008AA850 /* PicaXDownloadActivityWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PicaXDownloadActivityWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D9FF3402FF04000008AA850 /* PicaXTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PicaXTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		6D9FF3602FF04000008AA850 /* PicaXUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PicaXUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -97,6 +105,11 @@
 		6D9FF3412FF04000008AA850 /* PicaXTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = PicaXTests;
+			sourceTree = "<group>";
+		};
+		6D9FF3612FF04000008AA850 /* PicaXUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = PicaXUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -136,6 +149,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		6D9FF3622FF04000008AA850 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -147,6 +167,7 @@
 				6D9FF2612FEEB200008AA850 /* PicaXWatch */,
 				6D9FF3062FF01000008AA850 /* PicaXDownloadActivityWidgets */,
 				6D9FF3412FF04000008AA850 /* PicaXTests */,
+				6D9FF3612FF04000008AA850 /* PicaXUITests */,
 				6D9FF2342FEEA844008AA850 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -158,6 +179,7 @@
 				6D9FF2622FEEB200008AA850 /* PicaX Watch App.app */,
 				6D9FF3052FF01000008AA850 /* PicaXDownloadActivityWidgets.appex */,
 				6D9FF3402FF04000008AA850 /* PicaXTests.xctest */,
+				6D9FF3602FF04000008AA850 /* PicaXUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -269,6 +291,29 @@
 			productReference = 6D9FF3402FF04000008AA850 /* PicaXTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		6D9FF3652FF04000008AA850 /* PicaXUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6D9FF36A2FF04000008AA850 /* Build configuration list for PBXNativeTarget "PicaXUITests" */;
+			buildPhases = (
+				6D9FF3642FF04000008AA850 /* Sources */,
+				6D9FF3622FF04000008AA850 /* Frameworks */,
+				6D9FF3632FF04000008AA850 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				6D9FF3672FF04000008AA850 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				6D9FF3612FF04000008AA850 /* PicaXUITests */,
+			);
+			name = PicaXUITests;
+			packageProductDependencies = (
+			);
+			productName = PicaXUITests;
+			productReference = 6D9FF3602FF04000008AA850 /* PicaXUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -289,6 +334,10 @@
 						CreatedOnToolsVersion = 26.6;
 					};
 					6D9FF3452FF04000008AA850 = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = 6D9FF2322FEEA844008AA850;
+					};
+					6D9FF3652FF04000008AA850 = {
 						CreatedOnToolsVersion = 26.6;
 						TestTargetID = 6D9FF2322FEEA844008AA850;
 					};
@@ -319,6 +368,7 @@
 				6D9FF2662FEEB200008AA850 /* PicaX Watch App */,
 				6D9FF3082FF01000008AA850 /* PicaXDownloadActivityWidgets */,
 				6D9FF3452FF04000008AA850 /* PicaXTests */,
+				6D9FF3652FF04000008AA850 /* PicaXUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -346,6 +396,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		6D9FF3432FF04000008AA850 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6D9FF3632FF04000008AA850 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -432,6 +489,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		6D9FF3642FF04000008AA850 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -451,6 +515,12 @@
 			isa = PBXTargetDependency;
 			target = 6D9FF2322FEEA844008AA850 /* PicaX */;
 			targetProxy = 6D9FF3462FF04000008AA850 /* PBXContainerItemProxy */;
+		};
+		6D9FF3672FF04000008AA850 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = 6D9FF2322FEEA844008AA850 /* PicaX */;
+			targetProxy = 6D9FF3662FF04000008AA850 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -846,6 +916,25 @@
 			};
 			name = Debug;
 		};
+		6D9FF3682FF04000008AA850 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.2;
+				PRODUCT_BUNDLE_IDENTIFIER = moye.PicaXUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PicaX;
+			};
+			name = Debug;
+		};
 		6D9FF3492FF04000008AA850 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -873,6 +962,25 @@
 				"TEST_HOST[sdk=iphoneos*]" = "$(BUILT_PRODUCTS_DIR)/PicaX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PicaX";
 				"TEST_HOST[sdk=iphonesimulator*]" = "$(BUILT_PRODUCTS_DIR)/PicaX.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/PicaX";
 				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/PicaX.app/Contents/MacOS/PicaX";
+				TEST_TARGET_NAME = PicaX;
+			};
+			name = Release;
+		};
+		6D9FF3692FF04000008AA850 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.2;
+				PRODUCT_BUNDLE_IDENTIFIER = moye.PicaXUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = PicaX;
 			};
 			name = Release;
@@ -921,6 +1029,15 @@
 			buildConfigurations = (
 				6D9FF3482FF04000008AA850 /* Debug */,
 				6D9FF3492FF04000008AA850 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6D9FF36A2FF04000008AA850 /* Build configuration list for PBXNativeTarget "PicaXUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6D9FF3682FF04000008AA850 /* Debug */,
+				6D9FF3692FF04000008AA850 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

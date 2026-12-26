@@ -7,14 +7,13 @@ extension ComicContentService {
     }
 
     func loadPicacgExplore(entry: ComicExploreEntry, page: Int, account: PlatformAccount?) async throws -> [ComicListItem] {
-        let token = try await picacgToken(account: account)
         switch entry {
         case .random:
-            let json = try await picacgJSON(path: "comics/random", token: token)
+            let json = try await picacgJSON(path: "comics/random", account: account)
             return try picacgItems(from: json, arrayPath: ["data", "comics"])
         case .latest:
             let sort = PlatformFeatureSettings.picacgDefaultSort()
-            let json = try await picacgJSON(path: "comics?page=\(page)&s=\(sort)", token: token)
+            let json = try await picacgJSON(path: "comics?page=\(page)&s=\(sort)", account: account)
             return try picacgItems(from: json, arrayPath: ["data", "comics", "docs"])
         case .popular(let period):
             guard page == 1 else { return [] }
@@ -29,7 +28,7 @@ extension ComicContentService {
             case .year, .allTime:
                 throw ComicContentError.unsupported("PicACG 没有\(period.title)接口。")
             }
-            let json = try await picacgJSON(path: "comics/leaderboard?tt=\(leaderboardType)&ct=VC", token: token)
+            let json = try await picacgJSON(path: "comics/leaderboard?tt=\(leaderboardType)&ct=VC", account: account)
             return try picacgItems(from: json, arrayPath: ["data", "comics"])
         case .search:
             throw ComicContentError.unsupported("PicACG 搜索接口需要关键词和排序条件，当前入口页还没有筛选表单。")
@@ -37,36 +36,44 @@ extension ComicContentService {
     }
 
     func loadPicacgFavorites(account: PlatformAccount, page: Int = 1) async throws -> ComicFavoritePage {
-        let token = try await picacgToken(account: account)
         let sort = PlatformFeatureSettings.picacgFavoriteSort()
         let page = max(page, 1)
-        let json = try await picacgJSON(path: "users/favourite?s=\(sort)&page=\(page)", token: token)
+        let json = try await picacgJSON(path: "users/favourite?s=\(sort)&page=\(page)", account: account)
         let items = try picacgItems(from: json, arrayPath: ["data", "comics", "docs"], favoriteDate: Date())
         let pageCount = (json.value(at: ["data", "comics"]) as? [String: Any])?.intValue(for: "pages")
         return ComicFavoritePage(items: items, page: page, hasMore: pageCount.map { page < $0 } ?? !items.isEmpty)
     }
 
     func addPicacgFavorite(item: ComicListItem, account: PlatformAccount?) async throws {
-        let token = try await picacgToken(account: account)
-        _ = try await picacgJSON(path: "comics/\(item.id)/favourite", method: "POST", token: token, body: Data("{}".utf8))
+        _ = try await picacgJSON(path: "comics/\(item.id)/favourite", method: "POST", account: account, body: Data("{}".utf8))
     }
 
     func togglePicacgComicLike(item: ComicListItem, account: PlatformAccount?) async throws {
-        let token = try await picacgToken(account: account)
-        _ = try await picacgJSON(path: "comics/\(item.id)/like", method: "POST", token: token, body: Data("{}".utf8))
+        _ = try await picacgJSON(path: "comics/\(item.id)/like", method: "POST", account: account, body: Data("{}".utf8))
     }
 
     func picacgToken(account: PlatformAccount?) async throws -> String {
-        guard let account else {
+        try await withPicacgToken(account: account) { $0 }
+    }
+
+    func withPicacgToken<T>(account: PlatformAccount?, operation: (String) async throws -> T) async throws -> T {
+        guard let account, account.platform == .picacg else {
             throw ComicContentError.loginRequired("PicACG 接口需要先登录平台账号。")
         }
-        if let password = account.credential.password?.trimmingCharacters(in: .whitespacesAndNewlines), !password.isEmpty {
-            return try await picacgLoginToken(email: account.username, password: password)
+        return try await withAuthenticatedSession(account) { current in
+            guard let token = current.credential.token?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty else {
+                throw ComicContentError.loginRequired(ComicPlatform.picacg.reloginPrompt)
+            }
+            return try await operation(token)
         }
-        if let token = account.credential.token, !token.isEmpty {
-            return token
+    }
+
+    func picacgJSON(
+        path: String, method: String = "GET", account: PlatformAccount?, body: Data? = nil, appChannel: String? = nil
+    ) async throws -> [String: Any] {
+        try await withPicacgToken(account: account) { token in
+            try await picacgJSON(path: path, method: method, token: token, body: body, appChannel: appChannel)
         }
-        throw ComicContentError.loginRequired("PicACG 登录状态无效，请重新登录。")
     }
 
     func picacgLoginToken(email: String, password: String) async throws -> String {
@@ -76,7 +83,7 @@ extension ComicContentService {
             "password": password
         ])
         let json = try await picacgJSON(path: path, method: "POST", token: "", body: body)
-        guard let token = json.value(at: ["data", "token"]) as? String, !token.isEmpty else {
+        guard let token = (json.value(at: ["data", "token"]) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty else {
             throw ComicContentError.invalidResponse("PicACG 登录返回信息不完整。")
         }
         return token
@@ -175,8 +182,7 @@ extension ComicContentService {
     }
 
     func loadPicacgCategories(account: PlatformAccount?) async throws -> [ComicCategoryItem] {
-        let token = try await picacgToken(account: account)
-        let json = try await picacgJSON(path: "categories", token: token)
+        let json = try await picacgJSON(path: "categories", account: account)
         guard let categories = json.value(at: ["data", "categories"]) as? [[String: Any]] else {
             throw ComicContentError.invalidResponse("PicACG 分类响应缺少 categories。")
         }
@@ -209,16 +215,14 @@ extension ComicContentService {
     }
 
     func loadPicacgFilteredComics(filter: String, value: String, page: Int, account: PlatformAccount?) async throws -> [ComicListItem] {
-        let token = try await picacgToken(account: account)
         let encodedValue = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
         let sort = PlatformFeatureSettings.picacgDefaultSort()
-        let json = try await picacgJSON(path: "comics?page=\(page)&\(filter)=\(encodedValue)&s=\(sort)", token: token)
+        let json = try await picacgJSON(path: "comics?page=\(page)&\(filter)=\(encodedValue)&s=\(sort)", account: account)
         return try picacgItems(from: json, arrayPath: ["data", "comics", "docs"])
     }
 
     func loadPicacgComments(item: ComicListItem, account: PlatformAccount?, page: Int) async throws -> [ComicComment] {
-        let token = try await picacgToken(account: account)
-        let json = try await picacgJSON(path: "comics/\(item.id)/comments?page=\(page)", token: token)
+        let json = try await picacgJSON(path: "comics/\(item.id)/comments?page=\(page)", account: account)
         guard let docs = json.value(at: ["data", "comments", "docs"]) as? [[String: Any]] else {
             throw ComicContentError.invalidResponse("PicACG 评论响应缺少 comments。")
         }
@@ -265,31 +269,28 @@ extension ComicContentService {
     }
 
     func postPicacgComment(item: ComicListItem, content: String, account: PlatformAccount?) async throws {
-        let token = try await picacgToken(account: account)
         let body = try JSONSerialization.data(withJSONObject: ["content": content])
-        _ = try await picacgJSON(path: "comics/\(item.id)/comments", method: "POST", token: token, body: body)
+        _ = try await picacgJSON(path: "comics/\(item.id)/comments", method: "POST", account: account, body: body)
     }
 
     func searchPicacg(keyword: String, page: Int, account: PlatformAccount?, sort: String? = nil) async throws -> [ComicListItem] {
-        let token = try await picacgToken(account: account)
         let resolvedSort = sort ?? PlatformFeatureSettings.picacgDefaultSort()
         let body = try JSONSerialization.data(withJSONObject: [
             "keyword": keyword,
             "sort": resolvedSort
         ])
-        let json = try await picacgJSON(path: "comics/advanced-search?page=\(page)", method: "POST", token: token, body: body)
+        let json = try await picacgJSON(path: "comics/advanced-search?page=\(page)", method: "POST", account: account, body: body)
         return try picacgItems(from: json, arrayPath: ["data", "comics", "docs"])
     }
 
     func loadPicacgDetail(item: ComicListItem, account: PlatformAccount?) async throws -> ComicDetailInfo {
-        let token = try await picacgToken(account: account)
-        let json = try await picacgJSON(path: "comics/\(item.id)", token: token)
+        let json = try await picacgJSON(path: "comics/\(item.id)", account: account)
         guard let doc = json.value(at: ["data", "comic"]) as? [String: Any] else {
             throw ComicContentError.invalidResponse("PicACG 详情响应缺少 comic。")
         }
 
         let detailItem = picacgItems(from: [doc]).first ?? item
-        let eps = try await loadPicacgChapters(comicID: item.id, token: token)
+        let eps = try await loadPicacgChapters(comicID: item.id, account: account)
         let relatedDocs = json.value(at: ["data", "recommendation"]) as? [[String: Any]] ?? []
         let related = picacgItems(from: relatedDocs)
         let author = (doc["author"] as? String)?.nilIfEmpty
@@ -318,11 +319,11 @@ extension ComicContentService {
         )
     }
 
-    func loadPicacgChapters(comicID: String, token: String) async throws -> [PicacgChapterInfo] {
+    func loadPicacgChapters(comicID: String, account: PlatformAccount?) async throws -> [PicacgChapterInfo] {
         var page = 1
         var result = [(id: String?, title: String, order: Int?)]()
         while true {
-            let json = try await picacgJSON(path: "comics/\(comicID)/eps?page=\(page)", token: token)
+            let json = try await picacgJSON(path: "comics/\(comicID)/eps?page=\(page)", account: account)
             guard let eps = json.value(at: ["data", "eps"]) as? [String: Any],
                   let docs = eps["docs"] as? [[String: Any]] else {
                 throw ComicContentError.invalidResponse("PicACG 章节响应缺少 eps。")
@@ -342,12 +343,11 @@ extension ComicContentService {
     }
 
     func loadPicacgChapterImages(item: ComicListItem, chapter: ComicChapter, account: PlatformAccount?) async throws -> [String] {
-        let token = try await picacgToken(account: account)
         var page = 1
         var result = [String]()
         let order = chapter.subtitle?.nilIfEmpty ?? chapter.id
         while true {
-            let json = try await picacgJSON(path: "comics/\(item.id)/order/\(order)/pages?page=\(page)", token: token)
+            let json = try await picacgJSON(path: "comics/\(item.id)/order/\(order)/pages?page=\(page)", account: account)
             guard let pages = json.value(at: ["data", "pages"]) as? [String: Any],
                   let docs = pages["docs"] as? [[String: Any]] else {
                 throw ComicContentError.invalidResponse("PicACG 图片响应缺少 pages。")
