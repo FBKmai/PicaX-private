@@ -11,16 +11,23 @@ struct DuoUITestFixture: View {
     @Environment(\.horizontalSizeClass) private var widthClass
     @State private var presentedTab: ReaderChapterSheetTab?
     @State private var selections: [Int] = []
+    @State private var viewport: CGSize = .zero
     @StateObject private var accounts = PlatformAccountService(store: .init(
         load: { [:] }, save: { _ in }, delete: { _ in }
     ))
+
+    private var viewportDescription: String {
+        let orientation = viewport.height > viewport.width ? "portrait" : "landscape"
+        let sizeClass = widthClass == .regular ? "regular" : "compact"
+        return "\(orientation) \(Int(viewport.width))x\(Int(viewport.height)) \(sizeClass)"
+    }
 
     var body: some View {
         PicaxNavigationContainer {
             VStack(spacing: 24) {
                 Button("章节") { presentedTab = .chapters }
                     .accessibilityIdentifier("duo.openChapters")
-                    .accessibilityValue(widthClass == .regular ? "regular" : "compact")
+                    .accessibilityValue(viewportDescription)
 
                 if let index = selections.last {
                     Text(verbatim: "onSelect(\(index)) #\(selections.count)")
@@ -54,6 +61,13 @@ struct DuoUITestFixture: View {
                 }
                 .dynamicTypeSize(ProcessInfo.processInfo.arguments.contains("-PicaXLargeText") ? .accessibility3 : .large)
                 .picaxPresentationDetents([.medium, .large])
+            }
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { viewport = geometry.size }
+                    .onChange(of: geometry.size) { viewport = $0 }
             }
         }
     }

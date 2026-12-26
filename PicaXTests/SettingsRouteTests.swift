@@ -1,6 +1,7 @@
 import XCTest
 @testable import PicaX
 
+@MainActor
 final class SettingsRouteTests: XCTestCase {
     func testRoutesHaveUniqueIdentifiers() {
         XCTAssertEqual(

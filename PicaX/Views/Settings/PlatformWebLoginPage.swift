@@ -64,8 +64,8 @@ struct PlatformWebLoginPage: View {
             proxyLease?.invalidate()
         }
         .toolbar {
-            if isRegistration, let loginURL = platform.registrationLoginURL {
-                ToolbarItem(placement: .automatic) {
+            ToolbarItem(placement: .automatic) {
+                if isRegistration, let loginURL = platform.registrationLoginURL {
                     Button("去登录") {
                         message = nil
                         webView?.load(URLRequest(url: loginURL))
@@ -167,7 +167,9 @@ struct PlatformWebLoginPage: View {
 
     @MainActor
     private func saveFromCurrentWebView(automatic: Bool) async {
+        guard let activeView = webView else { return }
         let state = await currentWebLoginState()
+        guard webView === activeView, !Task.isCancelled else { return }
         currentURL = state.url
         latestCookies = state.cookies
         latestUserAgent = state.userAgent
@@ -415,7 +417,7 @@ private struct LoginWebView {
         var registrationPlatform: ComicPlatform?
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+                     decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             guard let registrationPlatform, navigationAction.targetFrame?.isMainFrame != false else {
                 decisionHandler(.allow)
                 return

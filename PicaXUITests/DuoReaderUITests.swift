@@ -22,10 +22,11 @@ final class DuoReaderUITests: XCTestCase {
         defer { hinge.angle = original }
         hinge.angle = .pi
         let app = launchFixture()
-        // Check the actual app viewport, not just the angle. The outer display is 466 pt wide.
-        XCTAssertGreaterThan(app.frame.width, 550, "Expected open portrait: \(app.frame)")
-        XCTAssertGreaterThan(app.frame.height, app.frame.width)
-        print("Duo-Unfolded: \(app.frame) hinge=\(hinge.angle)")
+        // XCTest screen coordinates can stay fixed when the inner panel rotates. Verify the
+        // SwiftUI window dimensions before accepting either display as a coverage result.
+        XCTAssertGreaterThan(min(app.frame.width, app.frame.height), 550, "Expected inner display: \(app.frame)")
+        let open = app.buttons["duo.openChapters"]
+        print("Duo-Unfolded: \(app.frame) SwiftUI=\(open.value ?? "unknown") hinge=\(hinge.angle)")
         for (offset, x) in [CGFloat(0.05), 0.95].enumerated() {
             let row = openPicker(app)
             if offset == 0 { capture(app, "Duo-Unfolded-Portrait") }
@@ -39,6 +40,12 @@ final class DuoReaderUITests: XCTestCase {
         XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
         capture(app, "Duo-Unfolded-Search-64")
         selectEpisode64(in: app, row: row, x: 0.95, call: 3)
+
+        device.orientation = device.orientation == .portrait ? .landscapeLeft : .portrait
+        waitForLayout("landscape", button: open)
+        let rotatedRow = openPicker(app)
+        capture(app, "Duo-Unfolded-Landscape")
+        selectEpisode64(in: app, row: rotatedRow, x: 0.95, call: 4)
     }
     #endif
 
@@ -127,12 +134,18 @@ final class DuoReaderUITests: XCTestCase {
         let open = app.buttons["duo.openChapters"]
         XCTAssertTrue(open.waitForExistence(timeout: 15), "Expected the synthetic Debug fixture")
         // On the inner display the physical and interface orientations can differ.
-        if app.frame.width > app.frame.height { device.orientation = .landscapeLeft }
-        XCTAssertGreaterThan(app.frame.height, app.frame.width, "Expected a portrait window: \(app.frame)")
-        let size = app.frame.size
-        let widthClass = open.value as? String ?? "unknown"
-        print("Duo-Viewport: \(size.width) x \(size.height) pt, horizontalSizeClass=\(widthClass)")
+        if (open.value as? String)?.hasPrefix("landscape") == true { device.orientation = .landscapeLeft }
+        waitForLayout("portrait", button: open)
+        print("Duo-Viewport: \(app.frame) SwiftUI=\(open.value ?? "unknown")")
         return app
+    }
+
+    @MainActor
+    private func waitForLayout(_ layout: String, button: XCUIElement) {
+        let predicate = NSPredicate(format: "value BEGINSWITH %@", layout)
+        let geometry = XCTNSPredicateExpectation(predicate: predicate, object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [geometry], timeout: 8), .completed,
+                       "Expected \(layout) in SwiftUI, got \(button.value ?? "unknown")")
     }
 
     @MainActor

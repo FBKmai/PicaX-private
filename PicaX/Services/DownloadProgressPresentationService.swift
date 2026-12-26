@@ -1,6 +1,6 @@
 #if os(iOS)
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 
 #if canImport(ActivityKit)
 import ActivityKit
