@@ -53,6 +53,9 @@ struct PicaXApp: App {
             #if DEBUG && os(iOS)
             if DuoUITestFixture.isEnabled {
                 DuoUITestFixture()
+            } else if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+                // Hosted unit tests should not launch downloads, WebDAV or external account checks.
+                Color.clear
             } else {
                 rootContent
             }

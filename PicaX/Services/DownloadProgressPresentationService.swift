@@ -14,6 +14,10 @@ final class DownloadProgressPresentationService {
 
     private let defaults: UserDefaults
     private let notificationCenter: UNUserNotificationCenter
+    // Notification center removal can wait synchronously for the system daemon.
+    // Keep adds and removals ordered without ever blocking the reader's main thread.
+    private let notificationQueue = DispatchQueue(label: "picax.download.notifications", qos: .utility)
+    private var notificationCleared = false
     private var lastNotificationSnapshot: DownloadProgressPresentationSnapshot?
     private var lastNotificationDate = Date.distantPast
     private var pendingNotificationSnapshot: DownloadProgressPresentationSnapshot?
@@ -70,7 +74,7 @@ final class DownloadProgressPresentationService {
         } else if scheduledNotificationTask == nil {
             let delay = max(updateInterval - elapsed, 0.2)
             scheduledNotificationTask = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                do { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) } catch { return }
                 self?.presentPendingNotification()
             }
         }
@@ -84,11 +88,12 @@ final class DownloadProgressPresentationService {
         }
 
         pendingNotificationSnapshot = nil
+        notificationCleared = false
         lastNotificationSnapshot = snapshot
         lastNotificationDate = Date()
 
         Task {
-            guard await notificationAuthorizationAllowsPresentation() else { return }
+            guard await notificationAuthorizationAllowsPresentation(), lastNotificationSnapshot == snapshot else { return }
             let content = UNMutableNotificationContent()
             content.title = "下载进度 \(snapshot.progressText)"
             content.subtitle = snapshot.title
@@ -106,8 +111,10 @@ final class DownloadProgressPresentationService {
                 content: content,
                 trigger: nil
             )
-            notificationCenter.removeDeliveredNotifications(withIdentifiers: [Self.progressNotificationID])
-            try? await notificationCenter.add(request)
+            notificationQueue.async { [notificationCenter] in
+                notificationCenter.removeDeliveredNotifications(withIdentifiers: [request.identifier])
+                notificationCenter.add(request, withCompletionHandler: nil)
+            }
         }
     }
 
@@ -116,8 +123,13 @@ final class DownloadProgressPresentationService {
         scheduledNotificationTask?.cancel()
         scheduledNotificationTask = nil
         lastNotificationSnapshot = nil
-        notificationCenter.removePendingNotificationRequests(withIdentifiers: [Self.progressNotificationID])
-        notificationCenter.removeDeliveredNotifications(withIdentifiers: [Self.progressNotificationID])
+        guard !notificationCleared else { return }
+        notificationCleared = true
+        let id = Self.progressNotificationID
+        notificationQueue.async { [notificationCenter] in
+            notificationCenter.removePendingNotificationRequests(withIdentifiers: [id])
+            notificationCenter.removeDeliveredNotifications(withIdentifiers: [id])
+        }
     }
 
     private func notificationAuthorizationAllowsPresentation() async -> Bool {

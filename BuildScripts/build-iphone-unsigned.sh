@@ -62,6 +62,8 @@ xcodebuild build \
   -scheme PicaX \
   -configuration Release \
   PICAX_DUO_RUN_NUMBER="${GITHUB_RUN_NUMBER:-}" \
+  PICAX_BUILD_COMMIT="${GITHUB_SHA:-$(git rev-parse HEAD)}" \
+  CURRENT_PROJECT_VERSION="$((2700000 + ${GITHUB_RUN_NUMBER:-0}))" \
   -sdk iphoneos \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED_DATA" \
@@ -91,7 +93,8 @@ for RESOURCE in ReleaseNotes.json ReleaseNotes.md PicaXBuildEnvironment.plist; d
   ditto "$APP/$RESOURCE" "$BUILD/$RESOURCE"
 done
 
-python - "$APP/Info.plist" <<'PY'
+python - "$APP/Info.plist" "$BUILD/PicaXBuildEnvironment.plist" <<'PY'
+import os
 import plistlib
 import sys
 
@@ -102,6 +105,11 @@ if version < (27, 1):
     raise SystemExit("The built app must link against iOS SDK 27.1 or newer.")
 if 1 not in info.get("UIDeviceFamily", []):
     raise SystemExit("The built app does not support iPhone.")
+with open(sys.argv[2], "rb") as file:
+    environment = plistlib.load(file)
+if os.environ.get("GITHUB_RUN_NUMBER"):
+    if environment.get("DuoRunNumber") != os.environ["GITHUB_RUN_NUMBER"] or environment.get("BuildCommitFull") != os.environ["GITHUB_SHA"]:
+        raise SystemExit("Duo build provenance does not match the Actions run.")
 print("Verified iPhone app SDK:", info["DTSDKName"])
 PY
 

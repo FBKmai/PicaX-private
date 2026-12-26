@@ -122,7 +122,7 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
     private var searchKeywords: [String] {
         switch self {
         case .platformAccounts:
-            ComicPlatform.onlinePlatforms.map(\.title) + ["登录", "账号", "Cookie", "平台登录与账号管理"]
+            ComicPlatform.onlinePlatforms.map(\.title) + ["登录", "注册", "自动登录", "账号", "哔咔", "Cookie", "平台登录与账号管理"]
         case .home:
             ["阅读历史", "稍后再读", "追更", "阅读时长", "下载", "折叠", "卡片", "排序", "入口显示"]
         case .explore:
@@ -134,7 +134,7 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         case .comicDetail:
             ["封面颜色", "章节排序", "章节分区", "内容顺序"]
         case .reader:
-            ["自动翻页", "持续滚动", "点按翻页", "缩放", "预加载", "下一章", "浮动按钮", "状态栏", "页码", "亮度", "深色模式"]
+            ["休息提醒", "自动翻页", "持续滚动", "点按翻页", "缩放", "预加载", "下一章", "浮动按钮", "状态栏", "页码", "亮度", "深色模式"]
         case .downloads:
             ["评论", "并发", "线程", "限速", "队列", "ZIP", "导出", "文件名", "章节屏蔽", "通知", "灵动岛"]
         case .history:
@@ -156,7 +156,7 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         case .network:
             ["代理", "内置代理", "Proxy", "Clash", "YAML", "订阅", "节点", "SOCKS5", "Shadowsocks", "VMess", "Trojan", "主机", "端口", "连接", "重试"]
         case .about:
-            ["用户协议", "隐私政策", "免责声明", "开源许可", "版本", "更新日志", "GitHub", "Telegram", "编译"]
+            ["用户协议", "隐私政策", "免责声明", "开源许可", "版本", "检查 Duo 更新", "更新日志", "GitHub", "Telegram", "编译"]
         }
     }
 }

@@ -370,6 +370,7 @@ private struct ReaderChapterPickerList: View {
         VStack(spacing: 0) {
             if chapters.count >= 10 {
                 searchField
+                    .padding(.bottom, 6)
             }
             ScrollViewReader { proxy in
                 chapterList(results)

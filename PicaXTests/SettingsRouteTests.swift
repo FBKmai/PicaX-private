@@ -15,6 +15,13 @@ final class SettingsRouteTests: XCTestCase {
         XCTAssertEqual(matches, [.reader])
     }
 
+    func testDuoSettingsAreDiscoverable() {
+        XCTAssertTrue(SettingsRoute.platformAccounts.matches("哔咔 注册"))
+        XCTAssertTrue(SettingsRoute.platformAccounts.matches("自动登录"))
+        XCTAssertTrue(SettingsRoute.reader.matches("休息提醒"))
+        XCTAssertTrue(SettingsRoute.about.matches("Duo 更新"))
+    }
+
     func testSearchSupportsMultipleTerms() {
         let matches = SettingsRoute.allCases.filter { $0.matches("搜索 历史") }
 
