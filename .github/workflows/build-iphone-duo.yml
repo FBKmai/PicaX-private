@@ -8,6 +8,7 @@ on:
       - PicaX/**
       - PicaXShared/**
       - PicaXTests/**
+      - PicaXUITests/**
       - PicaXWatch/**
       - PicaXDownloadActivityWidgets/**
       - PicaX.xcodeproj/**
@@ -26,6 +27,7 @@ on:
       - PicaX/**
       - PicaXShared/**
       - PicaXTests/**
+      - PicaXUITests/**
       - PicaXWatch/**
       - PicaXDownloadActivityWidgets/**
       - PicaX.xcodeproj/**
@@ -40,7 +42,7 @@ on:
   workflow_dispatch:
     inputs:
       xcode_version:
-        description: Xcode version (27.1 stable or 27.2 RC)
+        description: Release Xcode version (27.1 or 27.2)
         type: choice
         default: "27.1"
         options:
@@ -108,7 +110,7 @@ jobs:
             echo "- Xcode: ${XCODE_VERSION}"
             echo "- iPhoneOS SDK: ${SDK_VERSION}"
             echo "- Target device OS: iOS 27.2 (deployment minimum unchanged)"
-            echo "- Tests: iPhone Duo / iOS 27.1 simulator"
+            echo "- Tests: iPhone Duo / iOS 27.2 simulator (Xcode 27.3 hinge controls)"
             echo "- Signing: disabled; sign the IPA yourself before installation"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -162,11 +164,41 @@ jobs:
             echo "  cpuAndGPU and all at 256x384 and 1000x1500. iPhone Duo is still unverified."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Run iPhone Duo tests and package unsigned IPA
+      - name: Run unit tests and folded and unfolded Duo UI tests
+        shell: bash
+        env:
+          PICAX_TEST_UNFOLDED: "1"
+        run: bash BuildScripts/build-iphone-unsigned.sh test
+
+      - name: Export simulator screenshots and test summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer
+          cd build/iPhoneDuo
+          if [[ -d Tests.xcresult ]]; then
+            xcrun xcresulttool get test-results summary --path Tests.xcresult > test-summary.json
+            xcrun xcresulttool export attachments --path Tests.xcresult --output-path Screenshots
+          fi
+
+      - name: Upload simulator screenshots before packaging
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: PicaX-iPhoneDuo-screenshots-${{ github.run_number }}
+          path: |
+            build/iPhoneDuo/Screenshots/*.png
+            build/iPhoneDuo/Screenshots/manifest.json
+            build/iPhoneDuo/test-summary.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Package unsigned IPA with selected Release Xcode
         shell: bash
         env:
           SUPER_RESOLUTION_BUNDLE_DIR: ${{ inputs.bundle_color_model == true && format('{0}/build/SuperResolutionBundle', github.workspace) || '' }}
-        run: bash BuildScripts/build-iphone-unsigned.sh
+        run: bash BuildScripts/build-iphone-unsigned.sh package
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -182,17 +214,6 @@ jobs:
             build/iPhoneDuo/SuperResolution.md
           if-no-files-found: error
           retention-days: 14
-
-      - name: Export simulator screenshots and test summary
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd build/iPhoneDuo
-          if [[ -d Tests.xcresult ]]; then
-            xcrun xcresulttool get test-results summary --path Tests.xcresult > test-summary.json
-            xcrun xcresulttool export attachments --path Tests.xcresult --output-path Screenshots
-          fi
 
       - name: Upload build logs and simulator test results
         if: always()

@@ -13,6 +13,35 @@ final class DuoReaderUITests: XCTestCase {
         }
     }
 
+    #if DUO_HINGE_TESTS && targetEnvironment(simulator)
+    @MainActor
+    func testUnfoldedPortraitChapterEdgesAndSearch() throws {
+        let device = XCUIDevice.shared
+        let hinge = try XCTUnwrap(device.hinge)
+        let original = hinge.angle
+        defer { hinge.angle = original }
+        hinge.angle = .pi
+        let app = launchFixture()
+        // Check the actual app viewport, not just the angle. The outer display is 466 pt wide.
+        XCTAssertGreaterThan(app.frame.width, 550, "Expected open portrait: \(app.frame)")
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+        print("Duo-Unfolded: \(app.frame) hinge=\(hinge.angle)")
+        for (offset, x) in [CGFloat(0.05), 0.95].enumerated() {
+            let row = openPicker(app)
+            if offset == 0 { capture(app, "Duo-Unfolded-Portrait") }
+            selectEpisode64(in: app, row: row, x: x, call: offset + 1)
+        }
+        let row = openPicker(app)
+        let search = app.textFields["reader.chapterPicker.search"]
+        search.tap()
+        search.typeText("64\n")
+        XCTAssertTrue(app.buttons["reader.chapterPicker.row.62"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        capture(app, "Duo-Unfolded-Search-64")
+        selectEpisode64(in: app, row: row, x: 0.95, call: 3)
+    }
+    #endif
+
     @MainActor
     func testSearchAndLocateCurrentEpisode() {
         let app = launchFixture()

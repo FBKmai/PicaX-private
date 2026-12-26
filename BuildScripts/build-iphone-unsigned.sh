@@ -37,25 +37,63 @@ for entry in entries:
 path.write_text(text, encoding="utf-8")
 PY
 
-xcodebuild -resolvePackageDependencies \
-  -project "$PROJECT" \
-  -scheme PicaX \
-  -clonedSourcePackagesDirPath "$PACKAGES" \
-  -onlyUsePackageVersionsFromResolvedFile \
-  2>&1 | tee "$BUILD/resolve.log"
+# The hinge API is available in Xcode 27.3. Use it for simulator tests only;
+# the Release archive always uses the stable SDK chosen in the workflow.
+run_tests() {
+  local SIM_OS=27.1 TEST_FLAGS=""
+  if [[ "${PICAX_TEST_UNFOLDED:-0}" == 1 ]]; then
+    export DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer
+    SIM_OS=27.2
+    TEST_FLAGS=DUO_HINGE_TESTS
+    xcodebuild -version
+  fi
 
-xcodebuild test \
-  -project "$PROJECT" \
-  -scheme PicaX \
-  -configuration Debug \
-  -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.1' \
-  -parallel-testing-enabled NO \
-  -derivedDataPath "$DERIVED_DATA" \
-  -clonedSourcePackagesDirPath "$PACKAGES" \
-  -disableAutomaticPackageResolution \
-  -resultBundlePath "$BUILD/Tests.xcresult" \
-  CODE_SIGNING_ALLOWED=NO \
-  2>&1 | tee "$BUILD/tests.log"
+  xcodebuild -resolvePackageDependencies \
+    -project "$PROJECT" \
+    -scheme PicaX \
+    -clonedSourcePackagesDirPath "$PACKAGES" \
+    -onlyUsePackageVersionsFromResolvedFile \
+    2>&1 | tee "$BUILD/resolve.log"
+
+  xcodebuild test \
+    -project "$PROJECT" \
+    -scheme PicaX \
+    -configuration Debug \
+    -destination "platform=iOS Simulator,name=iPhone Duo,OS=$SIM_OS" \
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) DEBUG $TEST_FLAGS" \
+    -parallel-testing-enabled NO \
+    -derivedDataPath "$DERIVED_DATA" \
+    -clonedSourcePackagesDirPath "$PACKAGES" \
+    -disableAutomaticPackageResolution \
+    -resultBundlePath "$BUILD/Tests.xcresult" \
+    CODE_SIGNING_ALLOWED=NO \
+    2>&1 | tee "$BUILD/tests.log"
+
+}
+
+case "${1:-all}" in
+  test) (run_tests); exit 0 ;;
+  package)
+    python - "$BUILD" <<'PY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+summary = json.loads((root / 'test-summary.json').read_text())
+if summary['failedTests'] or not summary['passedTests'] or summary['result'] != 'Passed':
+    raise SystemExit('Missing or failed simulator results')
+shots = root / 'Screenshots'
+manifest = json.loads((shots / 'manifest.json').read_text())
+names = {a['suggestedHumanReadableName'].split('_')[0] for test in manifest for a in test['attachments']
+         if (shots / a['exportedFileName']).is_file()}
+required = {'Duo-Unfolded-Portrait', 'Duo-Unfolded-Search-64', 'Duo-Chapters-Portrait',
+            'Duo-Chapters-LargeText', 'Duo-Settings-PicACG', 'Duo-Settings-Web'}
+if required - names:
+    raise SystemExit(f'Missing UI coverage: {required - names}')
+PY
+    ;;
+  all) (run_tests) ;;
+  *) exit 2 ;;
+esac
 
 xcodebuild build \
   -project "$PROJECT" \
