@@ -110,7 +110,7 @@ jobs:
             echo "- Xcode: ${XCODE_VERSION}"
             echo "- iPhoneOS SDK: ${SDK_VERSION}"
             echo "- Target device OS: iOS 27.2 (deployment minimum unchanged)"
-            echo "- Tests: iPhone Duo / iOS 27.2 simulator (Xcode 27.3 hinge controls)"
+            echo "- Tests: iPhone Duo / iOS 27.3 simulator (Xcode 27.3 hinge controls)"
             echo "- Signing: disabled; sign the IPA yourself before installation"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -163,6 +163,25 @@ jobs:
             echo "- Numeric validation: macOS Core ML CPU-only at all five mandated sizes;"
             echo "  cpuAndGPU and all at 256x384 and 1000x1500. iPhone Duo is still unverified."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare iOS 27.3 simulator for hinge automation
+        shell: bash
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun simctl help io || true
+          xcrun simctl help ui || true
+          xcrun simctl list runtimes
+          df -h .
+          if ! xcrun simctl list runtimes available | grep -F 'com.apple.CoreSimulator.SimRuntime.iOS-27-3'; then
+            xcodebuild -downloadPlatform iOS -buildVersion 27.3 -architectureVariant arm64
+          fi
+          if ! xcrun simctl list devices available -j | python -c 'import json, sys; sys.exit(not any(d["name"] == "iPhone Duo" for d in json.load(sys.stdin)["devices"].get("com.apple.CoreSimulator.SimRuntime.iOS-27-3", [])))'; then
+            xcrun simctl create 'iPhone Duo' 'com.apple.CoreSimulator.SimDeviceType.iPhone-Duo' 'com.apple.CoreSimulator.SimRuntime.iOS-27-3'
+          fi
+          xcrun simctl list devices available
 
       - name: Run unit tests and folded and unfolded Duo UI tests
         shell: bash

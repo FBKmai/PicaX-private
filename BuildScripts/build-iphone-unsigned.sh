@@ -43,7 +43,7 @@ run_tests() {
   local SIM_OS=27.1 TEST_FLAGS=""
   if [[ "${PICAX_TEST_UNFOLDED:-0}" == 1 ]]; then
     export DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer
-    SIM_OS=27.2
+    SIM_OS=27.3
     TEST_FLAGS=DUO_HINGE_TESTS
     xcodebuild -version
   fi
@@ -66,7 +66,7 @@ run_tests() {
     -clonedSourcePackagesDirPath "$PACKAGES" \
     -disableAutomaticPackageResolution \
     -resultBundlePath "$BUILD/Tests.xcresult" \
-    CODE_SIGNING_ALLOWED=NO \
+    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
     2>&1 | tee "$BUILD/tests.log"
 
 }

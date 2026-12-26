@@ -92,7 +92,7 @@ bash BuildScripts/build-iphone-unsigned.sh
 
 未签名 IPA 需要自己的合法签名才能安装。Actions 下载与有效期见[首页](../README.md#获取手机-app)。`AppUpdateService.swift` 比较 `DuoRunNumber`、`BuildCommitFull` 和本仓库默认分支成功 push 的未过期 IPA；无 Actions 编号的本地构建不自动提示。更换仓库、分支、工作流或产物命名时请同步修改更新源和 `DuoUpdateTests`。
 
-Actions 以 Xcode 27.3 的 `XCUIDevice.hinge` 在 iOS 27.2 模拟器上验证内外两屏，Release 仍使用所选稳定版 Xcode。本地可设 `PICAX_TEST_UNFOLDED=1` 启用相同的铰链测试（需要 `/Applications/Xcode_27.3.app`）；不设置则保持 iOS 27.1 路径。`PicaXUITests` 使用 DEBUG 模拟数据，运行真实选集视图，验证第 64 集两端坐标、搜索定位、大字体及账号入口。`PicaX-iPhoneDuo-diagnostics-*` 中的 `Screenshots` 和 `test-summary.json` 可用于检查布局；`Duo-Viewport` 日志记录实际窗口大小。不要把真账号、Cookie 或真实阅读内容放进公开测试产物。
+Actions 以 Xcode 27.3 的 `XCUIDevice.hinge` 在 iOS 27.3 模拟器上验证内外两屏，Release 仍使用所选稳定版 Xcode。本地可设 `PICAX_TEST_UNFOLDED=1` 启用相同的铰链测试（需要 `/Applications/Xcode_27.3.app` 与 iOS 27.3 的 iPhone Duo 模拟器）；不设置则保持 iOS 27.1 路径。`PicaXUITests` 使用 DEBUG 模拟数据，运行真实选集视图，验证第 64 集两端坐标、搜索定位、大字体及账号入口。`PicaX-iPhoneDuo-diagnostics-*` 中的 `Screenshots` 和 `test-summary.json` 可用于检查布局；`Duo-Viewport` 日志记录实际窗口大小。不要把真账号、Cookie 或真实阅读内容放进公开测试产物。
 
 <a id="tests"></a>
 ## 4. 测试矩阵
