@@ -90,7 +90,9 @@ bash BuildScripts/build-iphone-unsigned.sh
 
 更容易复现的路径是在自己的仓库手动运行 [Build iPhone Duo unsigned IPA](https://github.com/FBKmai/PicaX-private/actions/workflows/build-iphone-duo.yml)，保持 `bundle_color_model=false`。需要能调度 `xcode-27` runner，且该 runner 已有 Xcode 27.1 和 iOS 27.1 的 iPhone Duo 模拟器；fork 不会复制他人的 runner 配置。没有该环境时使用自己的 macOS/Xcode，或先配置满足条件的 CI runner，不绕过 SDK/测试检查。无内置模型的构建仍能连接电脑超分。不要为了验证一个 UI 修改就开启真实 Core ML 转换/模型打包。
 
-未签名 IPA 需要自己的合法签名才能安装。Actions 下载与有效期见[首页](../README.md#获取手机-app)。更改 `AppUpdateService.swift` 前注意：当前应用内更新检查仍指向上游，本仓库构建应按提交与 artifact 核对。
+未签名 IPA 需要自己的合法签名才能安装。Actions 下载与有效期见[首页](../README.md#获取手机-app)。`AppUpdateService.swift` 比较 `DuoRunNumber`、`BuildCommitFull` 和本仓库默认分支成功 push 的未过期 IPA；无 Actions 编号的本地构建不自动提示。更换仓库、分支、工作流或产物命名时请同步修改更新源和 `DuoUpdateTests`。
+
+`PicaXUITests` 使用 DEBUG 模拟数据，运行真实选集视图，验证第 64 集两端坐标、搜索定位、大字体及账号入口。`PicaX-iPhoneDuo-diagnostics-*` 中的 `Screenshots` 和 `test-summary.json` 可用于检查布局；`Duo-Viewport` 日志记录实际窗口大小。不要把真账号、Cookie 或真实阅读内容放进公开测试产物。
 
 <a id="tests"></a>
 ## 4. 测试矩阵

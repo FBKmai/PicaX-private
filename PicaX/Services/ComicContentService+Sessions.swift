@@ -57,7 +57,7 @@ extension ComicContentService {
             _ = try await nhentaiFavoritesJSON(account: account, page: 1)
         case .eHentai, .htManga:
             let base = account.platform == .eHentai ? ehentaiBaseURL : htMangaBaseURL
-            let path = account.platform == .eHentai ? "favorites.php" : "users-users_fav-page-1-c-0.html"
+            let path = account.platform == .eHentai ? "favorites.php" : "users-users_fav.html"
             guard let url = URL(string: "\(base)/\(path)") else { throw ComicContentError.invalidURL("favorites") }
             _ = try await authenticatedWebPage(url: url, account: account, referer: base)
         case .hitomi, .local:

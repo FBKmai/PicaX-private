@@ -285,11 +285,11 @@ private nonisolated final class SessionStub: URLProtocol, @unchecked Sendable {
             text = #"{"access_token":"new","refresh_token":"next"}"#
         case "/api/v2/favorites" where authorization == "User new":
             text = #"{"result":[]}"#
-        case "/users-users_fav-page-1-c-0.html":
+        case "/users-users_fav.html":
             text = request.value(forHTTPHeaderField: "Cookie")?.contains("member=fixture") == true
                 ? "favorites" : #"<input name="login_name"><input name="login_pass">"#
         case "/users-check_login.html":
-            text = "登录成功"
+            text = #"{"ret":1,"html":"ok"}"#
             headers["Set-Cookie"] = "member=fixture; Path=/; Secure"
         default:
             status = 401

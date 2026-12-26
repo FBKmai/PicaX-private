@@ -32,6 +32,14 @@ struct DuoUITestFixture: View {
                         .environmentObject(accounts)
                 }
                 .accessibilityIdentifier("duo.openPlatforms")
+
+                ForEach([ComicPlatform.picacg, .nhentai]) { platform in
+                    NavigationLink(platform.title) {
+                        PlatformLoginView(platform: platform)
+                            .environmentObject(accounts)
+                    }
+                    .accessibilityIdentifier("duo.login.\(platform.id)")
+                }
             }
             .sheet(item: $presentedTab) { tab in
                 ReaderChapterPickerSheet(

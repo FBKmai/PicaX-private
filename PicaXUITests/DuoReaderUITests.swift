@@ -61,6 +61,32 @@ final class DuoReaderUITests: XCTestCase {
     }
 
     @MainActor
+    func testNativeLoginAndRegistrationLayout() {
+        let app = launchFixture()
+        app.buttons["duo.login.picacg"].tap()
+        XCTAssertTrue(app.navigationBars["PicACG"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+        assertRegistrationVisible(app, name: "Duo-Settings-PicACG")
+    }
+
+    @MainActor
+    func testWebLoginAndRegistrationLayout() {
+        let app = launchFixture()
+        app.buttons["duo.login.nhentai"].tap()
+        XCTAssertTrue(app.navigationBars["NHentai"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        assertRegistrationVisible(app, name: "Duo-Settings-Web")
+    }
+
+    @MainActor
+    private func assertRegistrationVisible(_ app: XCUIApplication, name: String) {
+        let register = app.descendants(matching: .any).matching(identifier: "platform.register").firstMatch
+        if !register.isHittable { app.swipeUp() }
+        XCTAssertTrue(register.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        capture(app, name)
+    }
+
+    @MainActor
     private func launchFixture(largeText: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let device = XCUIDevice.shared

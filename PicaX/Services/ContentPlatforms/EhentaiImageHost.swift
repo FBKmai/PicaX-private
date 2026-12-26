@@ -5,7 +5,8 @@ enum EhentaiImageHost {
     case publicCDN
 
     nonisolated init?(_ url: URL) {
-        guard url.scheme == "https", let host = url.host?.lowercased() else { return nil }
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil || url.port == 443,
+              let host = url.host?.lowercased() else { return nil }
         if host == "exhentai.org" || host.hasSuffix(".exhentai.org") {
             self = .gallery(.exhentai)
         } else if host == "e-hentai.org" || host.hasSuffix(".e-hentai.org") {

@@ -7,6 +7,7 @@ struct PlatformWebLoginPage: View {
     @ObservedObject private var proxySettings = AppProxySettings.shared
 
     let platform: ComicPlatform
+    var isRegistration = false
 
     @State private var title = "网页登录"
     @State private var currentURL: URL?
@@ -29,11 +30,13 @@ struct PlatformWebLoginPage: View {
             } else if let initialURL, let websiteDataStore {
                 LoginWebView(
                     initialURL: initialURL,
+                    registrationPlatform: isRegistration ? platform : nil,
                     websiteDataStore: websiteDataStore,
                     userAgent: nil,
                     onWebViewReady: { webView = $0 },
                     onTitleChanged: { title = $0.isEmpty ? "网页登录" : $0 },
                     onCookiesChanged: { url, cookies, userAgent in
+                        guard !isRegistration, platform == .nhentai || platform == .eHentai else { return }
                         currentURL = url
                         latestCookies = cookies
                         latestUserAgent = userAgent
@@ -49,7 +52,7 @@ struct PlatformWebLoginPage: View {
                 ContentUnavailableView("无法打开网页登录", systemImage: "safari", description: Text("当前来源没有可用登录地址。"))
             }
         }
-        .navigationTitle(title)
+        .navigationTitle(isRegistration ? "注册账号" : title)
         .picaxNavigationBarTitleDisplayModeInline()
         .picaxHidesTabBar()
         .task(id: proxySettings.appProxyRevision) {
@@ -57,9 +60,19 @@ struct PlatformWebLoginPage: View {
         }
         .onDisappear {
             webView?.stopLoading()
+            webView = nil
             proxyLease?.invalidate()
         }
         .toolbar {
+            if isRegistration, let loginURL = platform.registrationLoginURL {
+                ToolbarItem(placement: .automatic) {
+                    Button("去登录") {
+                        message = nil
+                        webView?.load(URLRequest(url: loginURL))
+                    }
+                    .disabled(isSaving || webView == nil)
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
                     Task {
@@ -72,11 +85,11 @@ struct PlatformWebLoginPage: View {
                         Text("完成")
                     }
                 }
-                .disabled(isSaving || websiteDataStore == nil)
+                .disabled(isSaving || webView == nil)
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let message {
+            if let message = message ?? (isRegistration ? platform.registrationHint : nil) {
                 Text(message)
                     .font(.footnote)
                     .foregroundStyle(message == "登录成功" ? .green : .secondary)
@@ -89,7 +102,7 @@ struct PlatformWebLoginPage: View {
     }
 
     private var initialURL: URL? {
-        platform.loginWebsite.flatMap(URL.init(string:))
+        isRegistration ? platform.registrationURL : platform.loginWebsite.flatMap(URL.init(string:))
     }
 
     @MainActor
@@ -124,12 +137,22 @@ struct PlatformWebLoginPage: View {
 
     @MainActor
     private func saveIfReady(cookies: [HTTPCookie], currentURL: URL?, userAgent: String?, automatic: Bool) async {
-        guard !didSave, !isSaving else { return }
+        guard !didSave, !isSaving, let activeView = webView else { return }
+        if isRegistration {
+            guard !automatic, let currentURL, platform.allowsRegistrationNavigation(currentURL) else {
+                message = "请在官方网站完成注册和登录。"
+                return
+            }
+        }
         isSaving = true
         defer { isSaving = false }
 
         do {
             let account = try await makeAccount(cookies: cookies, currentURL: currentURL, userAgent: userAgent, automatic: automatic)
+            if platform.supportsSessionCheck {
+                try await service.checkSession(account)
+            }
+            guard !Task.isCancelled, webView === activeView else { return }
             try platformAccounts.saveValidatedAccount(account)
             didSave = true
             message = "登录成功"
@@ -137,9 +160,8 @@ struct PlatformWebLoginPage: View {
         } catch PlatformWebLoginError.notReady where automatic {
             message = platform.webLoginWaitingText
         } catch {
-            if !automatic {
-                message = error.localizedDescription
-            }
+            message = ComicContentService.isSessionRejection(error)
+                ? "尚未验证登录状态，请先在网页中登录，再点「完成」。" : error.localizedDescription
         }
     }
 
@@ -168,7 +190,13 @@ struct PlatformWebLoginPage: View {
     }
 
     private func makeAccount(cookies: [HTTPCookie], currentURL: URL?, userAgent: String?, automatic: Bool) async throws -> PlatformAccount {
-        let relevantCookies = cookies.filter { platform.acceptsWebLoginCookie($0) }
+        let relevantCookies = cookies.filter { cookie in
+            guard StoredHTTPCookie(cookie: cookie).isUsable, platform.acceptsWebLoginCookie(cookie) else { return false }
+            guard isRegistration else { return true }
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+            guard let origin = URL(string: "https://\(domain)"), origin.host == domain else { return false }
+            return platform.allowsRegistrationNavigation(origin)
+        }
         let tokenCookie = relevantCookies.first { platform.tokenCookieNames.contains($0.name) }
         let refreshCookie = relevantCookies.first { platform.refreshTokenCookieNames.contains($0.name) }
         let accountUserAgent = PlatformWebUserAgent.normalized(userAgent)
@@ -197,10 +225,7 @@ struct PlatformWebLoginPage: View {
                 )
             )
         case .nhentai:
-            let hasTokenOrSessionCookie = tokenCookie != nil || relevantCookies.contains { $0.name == "sessionid" }
-            let hasXSRFCookieAfterLoginPage = relevantCookies.contains { $0.name == "XSRF-TOKEN" } && currentURL?.isLikelyLoginPage != true
-            guard !relevantCookies.isEmpty,
-                  hasTokenOrSessionCookie || (!automatic && !relevantCookies.isEmpty) || hasXSRFCookieAfterLoginPage else {
+            guard platform.hasWebSessionCandidate(relevantCookies.map(StoredHTTPCookie.init(cookie:))) else {
                 throw PlatformWebLoginError.notReady
             }
             return PlatformAccount(
@@ -218,28 +243,13 @@ struct PlatformWebLoginPage: View {
                     profile: PlatformAccountProfile(email: nil, username: nil, nickname: nil)
                 )
             )
-        case .eHentai:
-            let names = Set(relevantCookies.map(\.name))
-            let hasLoginCookie = names.contains("ipb_member_id") && names.contains("ipb_pass_hash")
-            guard hasLoginCookie || (!automatic && !relevantCookies.isEmpty) else {
+        case .eHentai, .htManga, .hitomi:
+            guard platform.hasWebSessionCandidate(relevantCookies.map(StoredHTTPCookie.init(cookie:))) else {
                 throw PlatformWebLoginError.notReady
             }
             return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
         case .jmComic:
-            guard !automatic, !relevantCookies.isEmpty else {
-                throw PlatformWebLoginError.notReady
-            }
-            return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
-        case .htManga:
-            guard !relevantCookies.isEmpty, !automatic || currentURL?.isLikelyLoginPage != true else {
-                throw PlatformWebLoginError.notReady
-            }
-            return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
-        case .hitomi:
-            guard !relevantCookies.isEmpty else {
-                throw PlatformWebLoginError.notReady
-            }
-            return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
+            throw PlatformWebLoginError.notReady
         }
     }
 
@@ -357,6 +367,7 @@ private extension ComicPlatform {
 
 private struct LoginWebView {
     let initialURL: URL
+    let registrationPlatform: ComicPlatform?
     let websiteDataStore: WKWebsiteDataStore
     let userAgent: String?
     let onWebViewReady: (WKWebView) -> Void
@@ -382,7 +393,9 @@ private struct LoginWebView {
     func updateWebView(_ webView: WKWebView) {}
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onTitleChanged: onTitleChanged, onCookiesChanged: onCookiesChanged)
+        let coordinator = Coordinator(onTitleChanged: onTitleChanged, onCookiesChanged: onCookiesChanged)
+        coordinator.registrationPlatform = registrationPlatform
+        return coordinator
     }
 
     @MainActor
@@ -397,6 +410,26 @@ private struct LoginWebView {
         init(onTitleChanged: @escaping (String) -> Void, onCookiesChanged: @escaping (URL?, [HTTPCookie], String?) -> Void) {
             self.onTitleChanged = onTitleChanged
             self.onCookiesChanged = onCookiesChanged
+        }
+
+        var registrationPlatform: ComicPlatform?
+
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let registrationPlatform, navigationAction.targetFrame?.isMainFrame != false else {
+                decisionHandler(.allow)
+                return
+            }
+            guard let url = navigationAction.request.url, registrationPlatform.allowsRegistrationNavigation(url) else {
+                decisionHandler(.cancel)
+                return
+            }
+            if navigationAction.targetFrame == nil {
+                decisionHandler(.cancel)
+                webView.load(navigationAction.request)
+            } else {
+                decisionHandler(.allow)
+            }
         }
 
         func attach(_ webView: WKWebView) {
@@ -439,6 +472,7 @@ private struct LoginWebView {
         }
 
         private func collectState(from webView: WKWebView) {
+            guard registrationPlatform == nil else { return }
             webView.evaluateJavaScript("navigator.userAgent") { [weak webView, onCookiesChanged] result, _ in
                 let trimmedUserAgent = (result as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let userAgent = trimmedUserAgent.isEmpty ? nil : trimmedUserAgent
@@ -471,13 +505,6 @@ private extension WKWebView {
                 continuation.resume(returning: cookies)
             }
         }
-    }
-}
-
-private extension URL {
-    var isLikelyLoginPage: Bool {
-        let lowercasedPath = path.lowercased()
-        return lowercasedPath.contains("login") || lowercasedPath.contains("register")
     }
 }
 
