@@ -202,11 +202,32 @@ enum ImageCacheService {
         _ = try await data(for: url)
     }
 
-    private nonisolated static func uncachedData(for url: URL) async throws -> (Data, URLResponse) {
+    @MainActor static weak var platformAccounts: PlatformAccountService?
+
+    nonisolated static func imageRequest(for url: URL) async -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        if let host = EhentaiImageHost(url) {
+            request.httpShouldHandleCookies = false
+            let headers = await host.headers(account: platformAccounts?.account(for: .eHentai))
+            headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        } else if HitomiImageRoutes.isImageURL(url) {
+            let base = await PlatformFeatureSettings.frontendBaseURL(for: .hitomi)
+            request.setValue(base + "/", forHTTPHeaderField: "Referer")
+            request.setValue(base, forHTTPHeaderField: "Origin")
+            request.setValue(PlatformWebUserAgent.defaultBrowser, forHTTPHeaderField: "User-Agent")
+        } else if HtMangaGallery.isImageHost(url) {
+            let base = await PlatformFeatureSettings.frontendBaseURL(for: .htManga)
+            request.setValue(base + "/", forHTTPHeaderField: "Referer")
+            request.setValue(PlatformWebUserAgent.defaultBrowser, forHTTPHeaderField: "User-Agent")
+        }
+        return request
+    }
+
+    private nonisolated static func uncachedData(for url: URL) async throws -> (Data, URLResponse) {
+        let request = await imageRequest(for: url)
         do {
-            return try await AppProxyNetwork.shared.data(for: request, purpose: .image)
+            return try await AppProxyNetwork.shared.data(for: request, purpose: request.httpShouldHandleCookies ? .image : .account)
         } catch {
             guard error.isTaskCancellation else {
                 throw error
@@ -219,9 +240,8 @@ enum ImageCacheService {
         for url: URL,
         maximumBytes: Int
     ) async throws -> (Data, URLResponse) {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        return try await AppProxyNetwork.shared.data(for: request, purpose: .image, maximumBytes: maximumBytes)
+        let request = await imageRequest(for: url)
+        return try await AppProxyNetwork.shared.data(for: request, purpose: request.httpShouldHandleCookies ? .image : .account, maximumBytes: maximumBytes)
     }
 
     private nonisolated static func localFileData(for fileURL: URL) async throws -> Data {

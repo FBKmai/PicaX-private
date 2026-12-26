@@ -1082,6 +1082,7 @@ private struct PicacgUserCommentRow: View {
 }
 
 private struct EhentaiProfileSelectionPage: View {
+    @EnvironmentObject private var accounts: PlatformAccountService
     let service: ComicContentService
 
     @AppStorage(PlatformFeatureSettingsKey.ehentaiProfile) private var selectedProfile = ""
@@ -1145,7 +1146,7 @@ private struct EhentaiProfileSelectionPage: View {
         errorMessage = nil
         defer { isLoading = false }
         do {
-            profiles = try await service.loadEhentaiProfiles()
+            profiles = try await service.loadEhentaiProfiles(account: accounts.account(for: .eHentai))
         } catch {
             errorMessage = error.localizedDescription
         }

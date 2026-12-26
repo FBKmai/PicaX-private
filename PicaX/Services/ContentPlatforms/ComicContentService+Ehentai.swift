@@ -5,7 +5,7 @@ extension ComicContentService {
         PlatformFeatureSettings.frontendBaseURL(for: .eHentai)
     }
 
-    func loadEhentaiExplore(entry: ComicExploreEntry, page: Int) async throws -> [ComicListItem] {
+    func loadEhentaiExplore(entry: ComicExploreEntry, page: Int, account: PlatformAccount?) async throws -> [ComicListItem] {
         let urlString: String
         let pageIndex = max(0, page - 1)
         switch entry {
@@ -17,28 +17,28 @@ extension ComicContentService {
             throw ComicContentError.unsupported("E-Hentai 当前入口不可用。")
         }
         guard let url = URL(string: urlString) else { throw ComicContentError.invalidURL(urlString) }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        let html = try await ehentaiPage(url: url, account: account)
         return parseEhentaiGalleries(html)
     }
 
-    func searchEhentai(query: String, page: Int) async throws -> [ComicListItem] {
+    func searchEhentai(query: String, page: Int, account: PlatformAccount?) async throws -> [ComicListItem] {
         let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
         let pageIndex = max(0, page - 1)
         let pageQuery = pageIndex == 0 ? "" : "&page=\(pageIndex)"
         guard let url = URL(string: "\(ehentaiBaseURL)/?f_search=\(encoded)\(pageQuery)") else {
             throw ComicContentError.invalidURL("ehentai search \(query)")
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        let html = try await ehentaiPage(url: url, account: account)
         return parseEhentaiGalleries(html)
     }
 
-    func loadEhentaiWatched(page: Int) async throws -> [ComicListItem] {
+    func loadEhentaiWatched(page: Int, account: PlatformAccount?) async throws -> [ComicListItem] {
         let pageIndex = max(0, page - 1)
         let urlString = pageIndex == 0 ? "\(ehentaiBaseURL)/watched" : "\(ehentaiBaseURL)/watched?page=\(pageIndex)"
         guard let url = URL(string: urlString) else {
             throw ComicContentError.invalidURL(urlString)
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        let html = try await ehentaiPage(url: url, account: account)
         return parseEhentaiGalleries(html)
     }
 
@@ -121,7 +121,7 @@ extension ComicContentService {
             platform: .eHentai,
             title: title,
             subtitle: uploader,
-            coverURLString: cover,
+            coverURLString: absoluteURL(cover.htmlDecoded, baseURL: ehentaiBaseURL),
             tags: tags.map(\.query),
             pageCount: nil,
             likesCount: nil,
@@ -191,8 +191,30 @@ extension ComicContentService {
         return names + (names.count..<10).map { "Favorite \($0)" }
     }
 
+    private func ehentaiPage(url: URL, account: PlatformAccount?) async throws -> String {
+        guard let account else { return try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL)) }
+        return try await authenticatedWebPage(url: url, account: account, referer: ehentaiBaseURL)
+    }
+
+    private func ehentaiCookies(_ account: PlatformAccount, referer: String) -> [StoredHTTPCookie] {
+        guard let url = URL(string: referer), let site = Self.galleryDomain(url) else { return [] }
+        return account.credential.cookies.filter { cookie in
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+            guard cookie.isUsable, ["forums.e-hentai.org", "e-hentai.org", "exhentai.org"].contains(domain) else { return false }
+            if cookie.name == "ipb_member_id" || cookie.name == "ipb_pass_hash" { return true }
+            if cookie.name == "igneous", site != "exhentai.org" { return false }
+            return domain == site
+        }
+    }
+
+    nonisolated static func galleryDomain(_ url: URL) -> String? {
+        guard url.scheme == "https", url.user == nil, url.password == nil, url.port == nil || url.port == 443,
+              let host = url.host?.lowercased() else { return nil }
+        return ["e-hentai.org", "exhentai.org"].first { host == $0 || host.hasSuffix("." + $0) }
+    }
+
     func ehentaiAccountHeaders(account: PlatformAccount, referer: String) throws -> [String: String] {
-        let valid = account.credential.cookies.filter(\.isUsable)
+        let valid = ehentaiCookies(account, referer: referer)
         let names = Set(valid.map(\.name))
         guard names.contains("ipb_member_id"), names.contains("ipb_pass_hash") else {
             throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
@@ -241,7 +263,7 @@ extension ComicContentService {
         guard let url = URL(string: item.id) else {
             throw ComicContentError.invalidURL(item.id)
         }
-        let html = try await requestString(url: url, headers: ehentaiRequestHeaders(account: account, referer: ehentaiBaseURL))
+        let html = try await ehentaiPage(url: url, account: account)
         if html.contains("Content Warning"), html.contains("Never Warn Me Again") {
             throw ComicContentError.server("E-Hentai 返回 Content Warning，需要网页登录确认。")
         }
@@ -333,11 +355,7 @@ extension ComicContentService {
         guard let url = URL(string: "\(item.id)\(separator)hc=1") else {
             throw ComicContentError.invalidURL("\(item.id)?hc=1")
         }
-        let headers = try ehentaiAccountHeaders(account: account, referer: item.id)
-        let html = try await requestString(url: url, headers: headers)
-        guard !html.contains("You are not currently logged in") else {
-            throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
-        }
+        let html = try await authenticatedWebPage(url: url, account: account, referer: item.id)
         return parseEhentaiComments(html)
     }
 
@@ -349,14 +367,7 @@ extension ComicContentService {
             throw ComicContentError.invalidURL(item.id)
         }
         let body = "commenttext_new=\(content.urlEncoded)"
-        let headers = try ehentaiAccountHeaders(account: account, referer: item.id)
-        let data = try await requestData(
-            url: url,
-            method: "POST",
-            headers: headers.merging(["Content-Type": "application/x-www-form-urlencoded"]) { _, new in new },
-            body: Data(body.utf8)
-        )
-        let html = String(data: data, encoding: .utf8) ?? ""
+        let html = try await authenticatedWebPage(url: url, account: account, referer: item.id, form: body)
         if let message = html.firstRegexCapture(#"<p class="br"[^>]*>(.*?)</p>"#)?.strippingHTML, !message.isEmpty {
             throw ComicContentError.server(message)
         }
@@ -394,12 +405,15 @@ extension ComicContentService {
     }
 
     func loadEhentaiImages(item: ComicListItem, account: PlatformAccount?) async throws -> [String] {
+        guard let galleryURL = URL(string: item.id), Self.galleryDomain(galleryURL) != nil else {
+            throw ComicContentError.invalidURL(item.id)
+        }
         var pageCount = item.pageCount ?? 0
         if pageCount <= 0 {
             guard let url = URL(string: item.id) else {
                 throw ComicContentError.invalidURL(item.id)
             }
-            let html = try await requestString(url: url, headers: ehentaiRequestHeaders(account: account, referer: ehentaiBaseURL))
+            let html = try await ehentaiPage(url: url, account: account)
             if html.contains("Content Warning"), html.contains("Never Warn Me Again") {
                 throw ComicContentError.server("E-Hentai 返回 Content Warning，需要网页登录确认。")
             }
@@ -421,7 +435,7 @@ extension ComicContentService {
     func ehentaiRequestHeaders(account: PlatformAccount?, referer: String) -> [String: String] {
         var headers = webHeaders(referer: referer, userAgent: account?.credential.userAgent)
         if let account {
-            let cookieHeader = ehentaiCookieHeader(cookies: valid)
+            let cookieHeader = ehentaiCookieHeader(cookies: ehentaiCookies(account, referer: referer))
             if !cookieHeader.isEmpty {
                 headers["Cookie"] = cookieHeader
             }

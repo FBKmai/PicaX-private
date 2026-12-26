@@ -82,6 +82,7 @@ struct PicaXApp: App {
                         EhTagTranslationService.prepare()
                         NhentaiTagSuggestionService.prepare()
                     }
+                    ImageCacheService.platformAccounts = platformAccountService
                     ImageCacheService.configure()
                     ComicDetailCacheService.configure()
                     // Restore LAN source reservations before the automatic

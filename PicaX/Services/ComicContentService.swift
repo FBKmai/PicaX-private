@@ -34,7 +34,7 @@ struct ComicContentService: Sendable {
         case .nhentai:
             return try await loadNhentaiExplore(entry: entry, page: page)
         case .eHentai:
-            return try await loadEhentaiExplore(entry: entry, page: page)
+            return try await loadEhentaiExplore(entry: entry, page: page, account: account)
         case .htManga:
             return try await loadHtMangaExplore(entry: entry, page: page)
         case .jmComic:
@@ -46,8 +46,8 @@ struct ComicContentService: Sendable {
         }
     }
 
-    func loadEhentaiSubscription(page: Int = 1) async throws -> [ComicListItem] {
-        try await loadEhentaiWatched(page: page)
+    func loadEhentaiSubscription(page: Int = 1, account: PlatformAccount?) async throws -> [ComicListItem] {
+        try await loadEhentaiWatched(page: page, account: account)
     }
 
     func loadFavorites(account: PlatformAccount, folder: PlatformFavoriteFolder? = nil) async throws -> [ComicListItem] {
@@ -301,7 +301,7 @@ struct ComicContentService: Sendable {
         case .nhentai:
             return try await searchNhentai(query: searchKeywordByTranslatingChineseTerms(tag.query, for: .nhentai), page: page)
         case .eHentai:
-            return try await searchEhentai(query: searchKeywordByTranslatingChineseTerms(tag.query, for: .eHentai), page: page)
+            return try await searchEhentai(query: searchKeywordByTranslatingChineseTerms(tag.query, for: .eHentai), page: page, account: account)
         case .htManga:
             return try await searchHtManga(tag: tag, page: page)
         case .jmComic:
@@ -332,7 +332,7 @@ struct ComicContentService: Sendable {
             return try await searchNhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, sort: resolvedOptions.sortValue(for: platform))
         case .eHentai:
             let translatedKeyword = searchKeywordByTranslatingChineseTerms(trimmed, for: platform)
-            return try await searchEhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page)
+            return try await searchEhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, account: account)
         case .htManga:
             let tag = ComicTagReference(title: trimmed, query: trimmed, platform: platform, urlString: nil)
             return try await searchHtManga(tag: tag, page: page)
@@ -712,11 +712,12 @@ struct ComicContentService: Sendable {
         }
     }
 
-    func loadEhentaiProfiles() async throws -> [EhentaiProfile] {
+    func loadEhentaiProfiles(account: PlatformAccount?) async throws -> [EhentaiProfile] {
         guard let url = URL(string: "\(ehentaiBaseURL)/uconfig.php") else {
             throw ComicContentError.invalidURL("E-Hentai Profile")
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        guard let account else { throw ComicContentError.loginRequired("请先登录 E-Hentai。") }
+        let html = try await authenticatedWebPage(url: url, account: account, referer: ehentaiBaseURL)
         guard let selectHTML = html.firstRegexCapture(#"<select[^>]+name="profile_set"[^>]*>.*?</select>"#) else {
             throw ComicContentError.invalidResponse("E-Hentai 没有返回 Profile 列表。")
         }

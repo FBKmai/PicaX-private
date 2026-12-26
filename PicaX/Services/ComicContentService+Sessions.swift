@@ -104,7 +104,7 @@ extension String {
 
 extension ComicContentService {
     func authenticatedWebPage(url: URL, account: PlatformAccount, referer: String, form: String? = nil) async throws -> String {
-        guard url.scheme == "https", let host = url.host?.lowercased() else {
+        guard url.scheme == "https", url.host != nil else {
             throw ComicContentError.invalidURL("登录仅支持 HTTPS")
         }
         return try await withAuthenticatedSession(account) { current in
@@ -114,10 +114,11 @@ extension ComicContentService {
             switch platform {
             case .eHentai:
                 // The site shares its forum credentials across its two gallery domains.
-                guard ["e-hentai.org", "exhentai.org"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else {
+                guard Self.galleryDomain(url) != nil else {
                     throw ComicContentError.unsupported("请使用 E-Hentai 或 ExHentai 官方域名登录。")
                 }
-                headers = try ehentaiAccountHeaders(account: current, referer: referer)
+                headers = try ehentaiAccountHeaders(account: current, referer: url.absoluteString)
+                headers["Referer"] = referer
             case .htManga:
                 guard let cookies = current.credential.cookieStorage().cookies(for: url), !cookies.isEmpty else { throw rejected }
                 headers = webHeaders(referer: referer, userAgent: current.credential.userAgent)
@@ -129,12 +130,17 @@ extension ComicContentService {
             let received = HTTPCookieStorage.makeEphemeral()
             let data = try await requestData(url: url, method: form == nil ? "GET" : "POST", headers: headers,
                                              body: form.map { Data($0.utf8) }, cookies: received)
-            let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+            var html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+            if platform == .htManga, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                html = json["html"] as? String ?? ""
+            }
+            if form == nil, html.isEmpty { throw ComicContentError.invalidResponse("平台没有返回账号页面。") }
             switch platform {
             case .eHentai where html.localizedCaseInsensitiveContains("You are not currently logged in"):
                 throw rejected
             case .htManga where (html.contains("login_name") && html.contains("login_pass")) ||
-                html.contains("请先登录") || html.contains("請先登錄") || html.contains("請先登入"):
+                html.contains("需要登录") || html.contains("需要登錄") || html.contains("请先登录") ||
+                html.contains("請先登錄") || html.contains("請先登入"):
                 throw rejected
             default:
                 break

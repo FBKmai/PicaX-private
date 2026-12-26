@@ -444,7 +444,8 @@ actor EhentaiLazyImageResolver {
                         result = try await session.data(for: request)
                     }
                 } else {
-                    result = try await AppProxyNetwork.shared.data(for: request, maximumBytes: maximumBytes)
+                    let hasCookie = request.value(forHTTPHeaderField: "Cookie") != nil
+                    result = try await AppProxyNetwork.shared.data(for: request, purpose: hasCookie ? .account : .api, maximumBytes: maximumBytes)
                 }
                 let (data, response) = result
                 let httpResponse = response as? HTTPURLResponse
@@ -470,6 +471,7 @@ actor EhentaiLazyImageResolver {
 
     private func headers(for url: URL, context: Context, referer: String, acceptsImage: Bool) -> [String: String] {
         var values = context.headers
+        if ComicContentService.galleryDomain(url) == nil { values["Cookie"] = nil }
         values["Referer"] = referer
         values["User-Agent"] = values["User-Agent"] ?? PlatformWebUserAgent.defaultBrowser
         if let host = url.host {
