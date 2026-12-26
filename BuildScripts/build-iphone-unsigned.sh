@@ -55,20 +55,34 @@ run_tests() {
     -onlyUsePackageVersionsFromResolvedFile \
     2>&1 | tee "$BUILD/resolve.log"
 
-  xcodebuild test \
-    -project "$PROJECT" \
-    -scheme PicaX \
-    -configuration Debug \
-    -destination "platform=iOS Simulator,name=iPhone Duo,OS=$SIM_OS" \
-    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) DEBUG $TEST_FLAGS" \
-    -parallel-testing-enabled NO \
-    -derivedDataPath "$DERIVED_DATA" \
-    -clonedSourcePackagesDirPath "$PACKAGES" \
-    -disableAutomaticPackageResolution \
-    -resultBundlePath "$BUILD/Tests.xcresult" \
-    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" \
-    2>&1 | tee "$BUILD/tests.log"
-
+  local options=(
+    -project "$PROJECT" -scheme PicaX -configuration Debug
+    -destination "platform=iOS Simulator,name=iPhone Duo,OS=$SIM_OS"
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS=\$(inherited) DEBUG $TEST_FLAGS"
+    -parallel-testing-enabled NO -derivedDataPath "$DERIVED_DATA"
+    -clonedSourcePackagesDirPath "$PACKAGES" -disableAutomaticPackageResolution
+    -resultBundlePath "$BUILD/Tests.xcresult"
+    CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-"
+  )
+  if ! xcodebuild test "${options[@]}" 2>&1 | tee "$BUILD/tests.log"; then
+    # A cold XCUITest runner can lose the process ID before executing its first tap.
+    # Retry the entire compiled suite once ONLY for this attach failure, never an assertion.
+    xcrun xcresulttool get test-results summary --path "$BUILD/Tests.xcresult" > "$BUILD/first-attempt.json"
+    python - "$BUILD/first-attempt.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    summary = json.load(f)
+failures = summary.get('testFailures', [])
+if not (summary.get('failedTests') == len(failures) == 1
+        and failures[0].get('targetName') == 'PicaXUITests'
+        and failures[0].get('failureText') == "Application 'moye.PicaX' does not have a process ID"):
+    raise SystemExit('Test or build failed; no simulator attachment retry.')
+PY
+    echo '::warning::Simulator failed to attach on launch. Running the complete suite again.'
+    mv "$BUILD/Tests.xcresult" "$BUILD/FirstAttempt.xcresult"
+    mv "$BUILD/tests.log" "$BUILD/first-attempt.log"
+    xcodebuild test-without-building "${options[@]}" 2>&1 | tee "$BUILD/tests.log"
+  fi
 }
 
 case "${1:-all}" in

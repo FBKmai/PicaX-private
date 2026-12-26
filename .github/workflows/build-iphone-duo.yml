@@ -242,6 +242,7 @@ jobs:
           path: |
             build/iPhoneDuo/*.log
             build/iPhoneDuo/Tests.xcresult
+            build/iPhoneDuo/first-attempt.json
             build/iPhoneDuo/test-summary.json
             build/iPhoneDuo/Screenshots
           if-no-files-found: ignore
